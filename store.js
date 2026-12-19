@@ -140,7 +140,13 @@ async function demoAdapter() {
   const upsert = (col, id, data, merge) => {
     if (col === 'config') {
       const k = id === 'coppia' ? 'coppia' : 'membri';
-      state[k] = merge ? { ...state[k], ...data } : { ...data };
+      if (!merge) state[k] = { ...data };
+      else if (k === 'membri') {
+        // come Firestore: unisce anche dentro la scheda di ciascuno (nome, ultima copia…)
+        const m = { ...state.membri };
+        Object.entries(data).forEach(([u, v]) => { m[u] = { ...(m[u] || {}), ...v }; });
+        state.membri = m;
+      } else state[k] = { ...state[k], ...data };
       return;
     }
     const i = state[col].findIndex((x) => x.id === id);

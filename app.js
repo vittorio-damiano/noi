@@ -1,6 +1,7 @@
 import * as store from './store.js';
 import { state } from './store.js';
 import { caricaFoto, caricaTante, eliminaFoto } from './photos.js';
+import { creaCopia, salvaFile } from './backup.js';
 
 const APP = 'My&Vi';
 const app = document.getElementById('app');
@@ -83,6 +84,7 @@ const ico = {
   viaggio: svg('<circle cx="12" cy="12" r="8.6"/><path d="M3.4 12h17.2M12 3.4c2.4 2.4 3.6 5.3 3.6 8.6s-1.2 6.2-3.6 8.6c-2.4-2.4-3.6-5.3-3.6-8.6S9.6 5.8 12 3.4z"/>'),
   storia: svg('<path d="M6 3.5v17M6 6.5h11l-2.2 3.2L17 13H6"/>'),
   insieme: svg('<path d="m4 7 2 2 3.5-3.5M4 15.5l2 2 3.5-3.5M12.5 7.5H20M12.5 16H20"/>'),
+  download: svg('<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>'),
 };
 const TIPI = {
   foto: { nome: 'Foto', nuovo: 'Nuove foto' },
@@ -357,7 +359,21 @@ function viewHome() {
       ${ultimo ? `<h2 class="section-label">Ultimo viaggio</h2>${coverCard(ultimo)}` : ''}
 
       ${plusRow('Aggiungi un ricordo', 'quick-add')}
+      ${promemoriaCopia()}
     </section>`;
+}
+
+// Se ci sono ricordi e l'ultima copia è vecchia (o non c'è), un invito discreto a farne una
+function promemoriaCopia() {
+  const ultima = state.membri?.[store.uid()]?.ultimaCopia;
+  const quanti = state.blocchi.length + state.storia.length + state.rullino.length;
+  if (state.mode !== 'firebase' || quanti < 5) return '';
+  if (ultima && giorniTra(ultima, iso(new Date())) <= 60) return '';
+  return `
+    <button class="backup-nudge" data-action="backup">
+      ${ico.download}
+      <span><b>Fai una copia di sicurezza</b><small>${ultima ? `L’ultima è del ${esc(fmt(ultima, LUNGA))}` : 'Testi e foto salvati sul telefono, per sempre'}</small></span>
+    </button>`;
 }
 
 /* ───────── Viaggi ───────── */
@@ -1075,8 +1091,13 @@ function openSettings() {
         ${field('Il tuo nome', inp('nome', nomeDi(u), 'placeholder="Come ti chiami?" autocapitalize="words"'))}
         ${field('Insieme dal', inp('inizio', state.coppia?.inizio, 'type="date"'))}
         ${submitBtn('Salva')}
-        ${state.mode === 'firebase' ? '<button class="btn-danger" type="button" data-action="logout">Esci</button>' : ''}
-      </form>`,
+      </form>
+      <div class="backup-box">
+        <p class="backup-title">Copia di sicurezza</p>
+        <p class="backup-text">Scarica un file con tutti i testi e tutte le foto, che si apre anche senza internet. ${state.membri?.[u]?.ultimaCopia ? `Ultima copia: ${esc(fmt(state.membri[u].ultimaCopia, LUNGA))}.` : 'Non ne hai ancora fatta una.'}</p>
+        <button class="btn-secondary" type="button" data-action="backup">${ico.download} Scarica una copia di tutto</button>
+      </div>
+      ${state.mode === 'firebase' ? '<button class="btn-danger" type="button" data-action="logout">Esci</button>' : ''}`,
     onMount(el) {
       const form = el.querySelector('#setForm');
       form.addEventListener('submit', (e) => {
@@ -1088,6 +1109,46 @@ function openSettings() {
       });
     },
   });
+}
+
+async function openBackup() {
+  openSheet({
+    title: 'Copia di sicurezza',
+    sub: 'Tutti i testi e tutte le foto in un file da tenere dove vuoi.',
+    body: `
+      <div class="backup">
+        <div class="progress"><i></i></div>
+        <p class="backup-msg" role="status">Preparo la copia…</p>
+        <button class="btn-primary" id="saveCopy" type="button" hidden>Salva la copia</button>
+      </div>`,
+  });
+  const box = sheet.querySelector('.backup');
+  const bar = box.querySelector('.progress i');
+  const msg = box.querySelector('.backup-msg');
+  const btn = box.querySelector('#saveCopy');
+  try {
+    const res = await creaCopia(state, (fatte, tot, testo) => {
+      bar.style.width = `${tot ? Math.max(4, (fatte / tot) * 100) : 4}%`;
+      msg.textContent = testo;
+    });
+    if (!box.isConnected) return; // il foglio è stato chiuso nel frattempo
+    const mb = res.blob.size / 1048576;
+    const peso = mb >= 10 ? `${Math.round(mb)} MB` : `${mb.toFixed(1).replace('.', ',')} MB`;
+    bar.style.width = '100%';
+    msg.textContent = `Pronta: ${res.foto} foto, ${peso}.${res.mancanti ? ` ${res.mancanti} foto non sono arrivate: riprova più tardi.` : ''} Su iPhone scegli “Salva su File”.`;
+    btn.textContent = `Salva la copia · ${peso}`;
+    btn.hidden = false;
+    btn.addEventListener('click', async () => {
+      const esito = await salvaFile(res.blob, res.nome);
+      if (esito === 'annullato') return;
+      store.set('config', 'membri', { [store.uid()]: { ultimaCopia: iso(new Date()) } });
+      closeSheet();
+      toast('Copia salvata');
+    });
+  } catch (e) {
+    console.error(e);
+    if (box.isConnected) msg.textContent = 'Non sono riuscito a creare la copia. Controlla la connessione e riprova.';
+  }
 }
 
 function openQuickAdd() {
@@ -1179,6 +1240,7 @@ const rerender = () => { const y = scrollY; render(); scrollTo(0, y); };
 const azioni = {
   'toggle-edit': () => { ui.edit = !ui.edit; rerender(); },
   settings: openSettings,
+  backup: openBackup,
   logout: () => { closeSheet(); store.signOut(); },
   'quick-add': openQuickAdd,
   'quick-trip-memory': () => { const v = viaggiOrdinati()[0]; if (v) openAddChooser(v); },
@@ -1227,7 +1289,7 @@ const azioni = {
   },
 };
 // azioni che dal menu aprono un altro foglio: il foglio resta aperto e cambia contenuto
-const apronoFoglio = new Set(['quick-trip-memory', 'trip-new', 'storia-new', 'voce-new']);
+const apronoFoglio = new Set(['quick-trip-memory', 'trip-new', 'storia-new', 'voce-new', 'backup']);
 
 document.addEventListener('click', (e) => {
   const z = e.target.closest('[data-zoom]');
