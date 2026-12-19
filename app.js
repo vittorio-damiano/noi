@@ -151,12 +151,13 @@ let queued = false, deferred = false;
 function scheduleRender() {
   if (queued) return;
   queued = true;
-  requestAnimationFrame(() => {
+  setTimeout(() => {
     queued = false;
     const wait = ui.holdUntil - Date.now();
     if (wait > 0) { setTimeout(scheduleRender, wait); return; }
     const a = document.activeElement;
-    if (a && app.contains(a) && a.matches('input, textarea')) { deferred = true; return; }
+    // non ridisegnare mentre si scrive in un campo della pagina (ma la schermata di accesso deve poter cambiare)
+    if (a && app.contains(a) && a.matches('input, textarea') && document.body.dataset.view !== 'login') { deferred = true; return; }
     const y = scrollY;
     render();
     scrollTo(0, y);
@@ -256,6 +257,7 @@ function bindLogin() {
     e.preventDefault();
     const { email, password } = Object.fromEntries(new FormData(form));
     const btn = form.querySelector('[type=submit]');
+    document.activeElement?.blur?.(); // chiude la tastiera e lascia aggiornare la pagina appena si entra
     btn.disabled = true; btn.textContent = 'Un attimo…'; err.textContent = '';
     try { await store.signIn(email.trim(), password); }
     catch (ex) { err.textContent = erroreAccesso(ex); btn.disabled = false; btn.textContent = 'Entra'; }
