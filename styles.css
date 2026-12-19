@@ -10,16 +10,20 @@
   color-scheme: light dark;
 }
 
-/* Atmosfera di ogni sezione */
-body[data-section="home"]    { --bg: #f6f2ec; --fg: #1f1c19; --muted: #7d746a; --card: #fffdf9; --line: rgba(31, 28, 25, .09); --accent: #b85d36; }
-body[data-section="viaggi"]  { --bg: #fbfaf8; --fg: #141414; --muted: #6f6f6f; --card: #ffffff; --line: rgba(0, 0, 0, .08);     --accent: #141414; }
-body[data-section="storia"]  { --bg: #11152a; --fg: #efe6d6; --muted: #9c97ab; --card: #1a1f38; --line: rgba(239, 230, 214, .1); --accent: #cfae72; }
-body[data-section="insieme"] { --bg: #fbf7f3; --fg: #2a2224; --muted: #8a7f80; --card: #ffffff; --line: rgba(42, 34, 36, .08);   --accent: #d98a9c; }
+/* Atmosfera di ogni sezione: ognuna ha il suo colore, anche in modalità scura */
+/* Noi: rosa cipria e terracotta */
+body[data-section="home"]    { --bg: #f1ddd5; --fg: #3b211d; --muted: #8b6a62; --card: #fbefea; --line: rgba(59, 33, 29, .10); --accent: #b4523a; }
+/* Viaggi: azzurro Tiffany, inchiostro petrolio */
+body[data-section="viaggi"]  { --bg: #c9e7e1; --fg: #0f2f30; --muted: #4d7270; --card: #e5f4f1; --line: rgba(15, 47, 48, .10); --accent: #0f2f30; }
+/* Storia: blu notte e oro, sempre scura */
+body[data-section="storia"]  { --bg: #121731; --fg: #efe6d6; --muted: #9c97ab; --card: #1b2140; --line: rgba(239, 230, 214, .1); --accent: #d4b276; }
+/* Insieme: lavanda, con i foglietti pastello sopra */
+body[data-section="insieme"] { --bg: #e3dbf1; --fg: #2b2240; --muted: #756b8c; --card: #f1ecf9; --line: rgba(43, 34, 64, .10); --accent: #7a5fb0; }
 
 @media (prefers-color-scheme: dark) {
-  body[data-section="home"]    { --bg: #15130f; --fg: #efe9e1; --muted: #9b9186; --card: #201d18; --line: rgba(239, 233, 225, .09); --accent: #dd8459; }
-  body[data-section="viaggi"]  { --bg: #0d0d0d; --fg: #f2f2f2; --muted: #9a9a9a; --card: #181818; --line: rgba(255, 255, 255, .09); --accent: #f2f2f2; }
-  body[data-section="insieme"] { --bg: #141213; --fg: #f3ecee; --muted: #a39a9c; --card: #1e1b1c; --line: rgba(243, 236, 238, .09); --accent: #f0b6c3; }
+  body[data-section="home"]    { --bg: #2b1916; --fg: #f6e6df; --muted: #b8958b; --card: #3a231f; --line: rgba(246, 230, 223, .10); --accent: #ec9a7f; }
+  body[data-section="viaggi"]  { --bg: #0e2a2b; --fg: #e3f3f0; --muted: #86aaa6; --card: #163a3b; --line: rgba(227, 243, 240, .10); --accent: #e3f3f0; }
+  body[data-section="insieme"] { --bg: #221b33; --fg: #eee8fa; --muted: #a79cc0; --card: #2e2544; --line: rgba(238, 232, 250, .10); --accent: #c3aef0; }
 }
 
 * { box-sizing: border-box; }

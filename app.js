@@ -1,4 +1,4 @@
-import { viaggi, storia, insieme, inizio, unAnnoFa as ricordo } from './data.js?v=3';
+import { viaggi, storia, insieme, inizio, unAnnoFa as ricordo } from './data.js?v=4';
 
 const app = document.getElementById('app');
 const tabbar = document.getElementById('tabbar');
