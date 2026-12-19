@@ -6,15 +6,26 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Noi">
-<meta name="theme-color" content="#f6f2ec">
-<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="My&amp;Vi">
+<meta name="theme-color" content="#f1ddd5">
+<link rel="manifest" href="manifest.webmanifest?v=5">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css?v=4">
-<title>Noi</title>
+<link rel="stylesheet" href="styles.css?v=5">
+<title>My&amp;Vi</title>
+<!-- versione dei file: va aumentata a ogni pubblicazione, così iPhone scarica subito la nuova -->
+<script type="importmap">
+{
+  "imports": {
+    "./store.js": "./store.js?v=5",
+    "./photos.js": "./photos.js?v=5",
+    "./data.js": "./data.js?v=5",
+    "./firebase-config.js": "./firebase-config.js?v=5"
+  }
+}
+</script>
 </head>
-<body data-section="home" data-view="home">
+<body data-section="home" data-view="splash">
   <main id="app"></main>
 
   <nav class="tabbar" id="tabbar" aria-label="Sezioni">
@@ -37,22 +48,18 @@
   </nav>
 
   <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
-  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
-    <div class="sheet-handle"></div>
-    <h3 id="sheetTitle">Aggiungi un ricordo</h3>
-    <p class="sheet-sub">Scegli solo quello che ti serve.</p>
-    <div class="sheet-grid">
-      <button data-action="soon"><svg viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><circle cx="12" cy="12" r="3.2"/></svg>Foto</button>
-      <button data-action="soon"><svg viewBox="0 0 24 24"><path d="M5 6.5h14M5 11h14M5 15.5h9"/></svg>Testo</button>
-      <button data-action="soon"><svg viewBox="0 0 24 24"><path d="M12 20.5s-6-5.4-6-10a6 6 0 0 1 12 0c0 4.6-6 10-6 10z"/><circle cx="12" cy="10.5" r="2.2"/></svg>Luogo</button>
-      <button data-action="soon"><svg viewBox="0 0 24 24"><path d="M6 17c2.5-1 3.5-3 3.5-6H6V7h4v4M14 17c2.5-1 3.5-3 3.5-6H14V7h4v4"/></svg>Frase</button>
-      <button data-action="soon"><svg viewBox="0 0 24 24"><path d="M4 7.5h16v3a1.5 1.5 0 0 0 0 3v3H4v-3a1.5 1.5 0 0 0 0-3z"/><path d="M14.5 7.5v9" stroke-dasharray="1.6 1.8"/></svg>Biglietto</button>
-      <button data-action="soon"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></svg>Link</button>
-    </div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden></div>
+
+  <div class="lightbox" id="lightbox" hidden>
+    <img alt="">
+    <span class="lb-count"></span>
+    <button class="lb-btn lb-prev" type="button" aria-label="Foto precedente"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button class="lb-btn lb-next" type="button" aria-label="Foto successiva"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    <button class="lb-btn lb-close" type="button" aria-label="Chiudi"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=4"></script>
+  <script type="module" src="app.js?v=5"></script>
 </body>
 </html>

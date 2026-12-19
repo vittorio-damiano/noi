@@ -1,0 +1,12 @@
+rules_version = '2';
+// Solo i due account di My&Vi possono leggere e scrivere. Nessun altro.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function membro() {
+      return request.auth != null && request.auth.uid in ['UID_VITTORIO', 'UID_LEI'];
+    }
+    match /{documento=**} {
+      allow read, write: if membro();
+    }
+  }
+}

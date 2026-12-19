@@ -1,39 +1,120 @@
-import { viaggi, storia, insieme, inizio, unAnnoFa as ricordo } from './data.js?v=4';
+import * as store from './store.js';
+import { state } from './store.js';
+import { caricaFoto, caricaTante, eliminaFoto } from './photos.js';
 
+const APP = 'My&Vi';
 const app = document.getElementById('app');
 const tabbar = document.getElementById('tabbar');
 const sheet = document.getElementById('sheet');
 const backdrop = document.getElementById('sheetBackdrop');
 const toastEl = document.getElementById('toast');
+const lb = document.getElementById('lightbox');
+const lbImg = lb.querySelector('img');
+const lbCount = lb.querySelector('.lb-count');
 const themeMeta = document.querySelector('meta[name="theme-color"]');
 
 const canTransition = 'startViewTransition' in document;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 const scrollMemo = new Map();
-let depth = 0; // quante pagine abbiamo aperto dentro l'app (per il tasto indietro)
+const ui = { edit: false, rollAll: {}, holdUntil: 0 };
+let depth = 0;
 
 history.scrollRestoration = 'manual';
 
+const LISTE = [
+  { id: 'dove', titolo: 'Dove andare', colore: 'rosa' },
+  { id: 'cucinare', titolo: 'Cosa cucinare', colore: 'tiffany' },
+  { id: 'fare', titolo: 'Da fare insieme', colore: 'giallo' },
+];
+const COLORI = ['#b4523a', '#c8643b', '#c25a7c', '#8e3b46', '#7a5fb0', '#3d5a9e', '#2f6f8f', '#2a8579', '#8a7a3c', '#5b5b5b'];
+
 /* ───────── utilità ───────── */
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ms = (t) => (t?.toMillis ? t.toMillis() : typeof t === 'number' ? t : 0);
+const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
+const parseISO = (s) => {
+  if (!s) return null;
+  const [y, m, d] = String(s).split('-').map(Number);
+  return y ? new Date(y, (m || 1) - 1, d || 1) : null;
+};
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fmt = (s, o) => parseISO(s)?.toLocaleDateString('it-IT', o) ?? '';
+const LUNGA = { day: 'numeric', month: 'long', year: 'numeric' };
+const giorniTra = (a, b) => Math.round((parseISO(b) - parseISO(a)) / 864e5);
+const piuGiorni = (s, n) => { const d = parseISO(s); d.setDate(d.getDate() + n); return iso(d); };
+
+function periodo(dal, al) {
+  const a = parseISO(dal), b = parseISO(al);
+  if (!a) return '';
+  if (!b || dal === al) return fmt(dal, LUNGA);
+  const mese = (d) => d.toLocaleDateString('it-IT', { month: 'long' });
+  if (a.getFullYear() === b.getFullYear()) {
+    if (a.getMonth() === b.getMonth()) return `${a.getDate()}–${b.getDate()} ${mese(a)} ${a.getFullYear()}`;
+    return `${a.getDate()} ${mese(a)} – ${b.getDate()} ${mese(b)} ${a.getFullYear()}`;
+  }
+  return `${fmt(dal, LUNGA)} – ${fmt(al, LUNGA)}`;
+}
+const quando = (dal) => cap(fmt(dal, { month: 'long', year: 'numeric' }));
+const giornoLabel = (s) => cap(fmt(s, { weekday: 'long', day: 'numeric', month: 'long' }));
+const paragrafi = (t) => String(t || '').trim().split(/\n\s*\n/).map((p) => `<p>${esc(p)}</p>`).join('');
+const safeUrl = (u) => { u = String(u || '').trim(); return /^https?:\/\//i.test(u) ? u : u ? `https://${u}` : ''; };
+
+const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ico = {
-  back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
-  pin: '<svg viewBox="0 0 24 24"><path d="M12 20.5s-6-5.4-6-10a6 6 0 0 1 12 0c0 4.6-6 10-6 10z"/><circle cx="12" cy="10.5" r="2.2"/></svg>',
-  link: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></svg>',
-  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
-  check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.2 4L19 7"/></svg>',
+  back: svg('<path d="M15 5l-7 7 7 7"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  check: svg('<path d="M5 12.5l4.2 4L19 7"/>'),
+  x: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  pencil: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
+  trash: svg('<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>'),
+  up: svg('<path d="M12 19V5M6 11l6-6 6 6"/>'),
+  down: svg('<path d="M12 5v14M6 13l6 6 6-6"/>'),
+  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/>'),
+  pin: svg('<path d="M12 20.5s-6-5.4-6-10a6 6 0 0 1 12 0c0 4.6-6 10-6 10z"/><circle cx="12" cy="10.5" r="2.2"/>'),
+  link: svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/>'),
+  foto: svg('<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><circle cx="12" cy="12" r="3.2"/>'),
+  testo: svg('<path d="M5 6.5h14M5 11h14M5 15.5h9"/>'),
+  luogo: svg('<path d="M12 20.5s-6-5.4-6-10a6 6 0 0 1 12 0c0 4.6-6 10-6 10z"/><circle cx="12" cy="10.5" r="2.2"/>'),
+  frase: svg('<path d="M6 17c2.5-1 3.5-3 3.5-6H6V7h4v4M14 17c2.5-1 3.5-3 3.5-6H14V7h4v4"/>'),
+  biglietto: svg('<path d="M4 7.5h16v3a1.5 1.5 0 0 0 0 3v3H4v-3a1.5 1.5 0 0 0 0-3z"/><path d="M14.5 7.5v9" stroke-dasharray="1.6 1.8"/>'),
+  rullino: svg('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
+  giornata: svg('<rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>'),
+  viaggio: svg('<circle cx="12" cy="12" r="8.6"/><path d="M3.4 12h17.2M12 3.4c2.4 2.4 3.6 5.3 3.6 8.6s-1.2 6.2-3.6 8.6c-2.4-2.4-3.6-5.3-3.6-8.6S9.6 5.8 12 3.4z"/>'),
+  storia: svg('<path d="M6 3.5v17M6 6.5h11l-2.2 3.2L17 13H6"/>'),
+  insieme: svg('<path d="m4 7 2 2 3.5-3.5M4 15.5l2 2 3.5-3.5M12.5 7.5H20M12.5 16H20"/>'),
+};
+const TIPI = {
+  foto: { nome: 'Foto', nuovo: 'Nuove foto' },
+  testo: { nome: 'Testo', nuovo: 'Due righe' },
+  luogo: { nome: 'Luogo', nuovo: 'Un posto' },
+  frase: { nome: 'Frase', nuovo: 'Una frase detta' },
+  biglietto: { nome: 'Biglietto', nuovo: 'Un biglietto' },
+  link: { nome: 'Link', nuovo: 'Un link' },
 };
 
-function photo(src, alt, { cls = '', vt = '', eager = false } = {}) {
+function photo(f, alt = '', { cls = '', vt = '', eager = false, small = false, zoom = false } = {}) {
+  const src = typeof f === 'string' ? f : small ? f?.thumb || f?.url : f?.url || f?.thumb;
   const style = vt ? ` style="view-transition-name:${vt};view-transition-class:cover"` : '';
-  return `<div class="ph ${cls}"${style}><img src="${esc(src)}" alt="${esc(alt)}" ${eager ? '' : 'loading="lazy"'} decoding="async" onerror="this.remove()"></div>`;
+  const z = zoom && f?.url ? ` data-zoom="${esc(f.url)}"` : '';
+  return `<div class="ph ${cls}"${style}${z}>${src ? `<img src="${esc(src)}" alt="${esc(alt)}" ${eager ? '' : 'loading="lazy"'} decoding="async" onerror="this.remove()">` : ''}</div>`;
 }
+const plusRow = (label, action, data = '') => `<button class="add-row" data-action="${action}" ${data}>${ico.plus}<span>${label}</span></button>`;
+const tools = (items) => `<div class="tools">${items.map(([a, icon, label, data = '']) => `<button type="button" data-action="${a}" ${data} aria-label="${label}">${icon}</button>`).join('')}</div>`;
+const empty = (titolo, testo) => `<div class="empty"><p class="empty-title">${esc(titolo)}</p><p>${esc(testo)}</p></div>`;
 
-const fmtData = (d, opts) => new Date(d).toLocaleDateString('it-IT', opts);
-const giorniTra = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
+/* ───────── dati derivati ───────── */
+const viaggiOrdinati = () => [...state.viaggi].sort((a, b) => (b.dal || '').localeCompare(a.dal || '') || ms(b.creato) - ms(a.creato));
+const blocchiDi = (id) => state.blocchi.filter((b) => b.viaggio === id).sort((a, b) => (a.ordine ?? 0) - (b.ordine ?? 0) || ms(a.creato) - ms(b.creato));
+const rullinoDi = (id) => state.rullino.filter((r) => r.viaggio === id).sort((a, b) => ms(a.creato) - ms(b.creato));
+const giorniDi = (v) => [...(v.giorni || [])].sort((a, b) => (a.data || '9999').localeCompare(b.data || '9999'));
+const vociDi = (l) => state.voci.filter((x) => x.lista === l).sort((a, b) => ms(a.creato) - ms(b.creato));
+const trovaViaggio = (id) => state.viaggi.find((v) => v.id === id);
+const numeroGiorno = (v, d, i) => (v.dal && d.data ? giorniTra(v.dal, d.data) + 1 : i + 1);
+const prossimoOrdine = (id) => Math.max(0, ...blocchiDi(id).map((b) => b.ordine ?? 0)) + 1;
+const nomeDi = (u) => state.membri?.[u]?.nome;
 
-/* ───────── percorsi ───────── */
+/* ───────── percorsi e rendering ───────── */
 function parse(hash = location.hash) {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   if (parts[0] === 'viaggi' && parts[1]) return { section: 'viaggi', view: 'viaggio', id: decodeURIComponent(parts[1]) };
@@ -44,10 +125,16 @@ function parse(hash = location.hash) {
 const views = { home: viewHome, viaggi: viewViaggi, viaggio: viewViaggio, storia: viewStoria, insieme: viewInsieme };
 
 function render() {
-  const r = parse();
+  let r = parse();
+  let html;
+  if (!state.authChecked || (state.user && !state.ready)) { r = { section: 'home', view: 'splash' }; html = viewSplash(); }
+  else if (!state.user) { r = { section: 'home', view: 'login' }; html = viewLogin(); }
+  else if (state.denied) { r = { section: 'home', view: 'login' }; html = viewDenied(); }
+  else html = views[r.view](r);
+
   document.body.dataset.section = r.section;
   document.body.dataset.view = r.view;
-  app.innerHTML = views[r.view](r);
+  app.innerHTML = html;
   tabbar.querySelectorAll('a').forEach((a) => {
     if (a.dataset.tab === r.section) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -55,14 +142,36 @@ function render() {
   const trip = app.querySelector('.trip');
   document.body.style.setProperty('--sheet-accent', trip ? trip.style.getPropertyValue('--accent') : '');
   themeMeta.content = getComputedStyle(document.body).getPropertyValue('--bg').trim();
-  document.title = r.view === 'viaggio' ? `${viaggi.find((v) => v.id === r.id)?.citta ?? 'Viaggio'} · Noi` : 'Noi';
+  document.title = r.view === 'viaggio' ? `${trovaViaggio(r.id)?.citta ?? 'Viaggio'} · ${APP}` : APP;
+  if (r.view === 'login') bindLogin();
 }
+
+// Quando arrivano modifiche (anche dall'altro telefono) si ridisegna la pagina, senza perdere la posizione
+let queued = false, deferred = false;
+function scheduleRender() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => {
+    queued = false;
+    const wait = ui.holdUntil - Date.now();
+    if (wait > 0) { setTimeout(scheduleRender, wait); return; }
+    const a = document.activeElement;
+    if (a && app.contains(a) && a.matches('input, textarea')) { deferred = true; return; }
+    const y = scrollY;
+    render();
+    scrollTo(0, y);
+  });
+}
+app.addEventListener('focusout', () => { if (deferred) { deferred = false; setTimeout(scheduleRender, 0); } });
 
 function transition(dir, update) {
   if (!canTransition || reduceMotion) { update(); return; }
   document.documentElement.dataset.dir = dir;
   const t = document.startViewTransition(update);
-  t.finished.finally(() => delete document.documentElement.dataset.dir);
+  // se si tocca di nuovo prima della fine, la transizione precedente viene saltata: va bene così
+  t.ready.catch(() => {});
+  t.updateCallbackDone.catch(() => {});
+  t.finished.catch(() => {}).finally(() => delete document.documentElement.dataset.dir);
 }
 
 function go(hash, dir = 'forward') {
@@ -71,7 +180,14 @@ function go(hash, dir = 'forward') {
   scrollMemo.set(current, scrollY);
   history.pushState(null, '', hash);
   depth++;
+  ui.edit = false;
   transition(dir, () => { render(); scrollTo(0, 0); });
+}
+
+function replace(hash) {
+  history.replaceState(null, '', hash);
+  ui.edit = false;
+  transition('back', () => { render(); scrollTo(0, scrollMemo.get(hash) || 0); });
 }
 
 function goBack(fallback) {
@@ -81,281 +197,1063 @@ function goBack(fallback) {
 
 addEventListener('popstate', () => {
   depth = Math.max(0, depth - 1);
+  ui.edit = false;
+  closeLightbox();
   const target = location.hash || '#/';
   transition('back', () => { render(); scrollTo(0, scrollMemo.get(target) || 0); });
 });
 
-/* ───────── viste ───────── */
-function coverCard(v, { eager = false } = {}) {
+/* ───────── accesso ───────── */
+const brand = `My<em>&amp;</em>Vi`;
+
+function viewSplash() {
+  return `<section class="splash"><h1 class="brand">${brand}</h1></section>`;
+}
+
+function viewLogin() {
   return `
-    <a class="cover-card" href="#/viaggi/${esc(v.id)}" style="--accent:${esc(v.accento)}">
+    <section class="login">
+      <div class="login-inner">
+        <h1 class="brand">${brand}</h1>
+        <p class="login-sub">Il nostro posto, solo per noi due.</p>
+        <form class="form" id="loginForm" novalidate>
+          <label class="field"><span>Email</span><input name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" required></label>
+          <label class="field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>
+          <p class="form-error" id="loginError" role="alert"></p>
+          <button class="btn-primary" type="submit">Entra</button>
+          <button class="btn-link" type="button" id="resetBtn">Password dimenticata o da cambiare?</button>
+        </form>
+      </div>
+    </section>`;
+}
+
+function viewDenied() {
+  return `
+    <section class="login">
+      <div class="login-inner">
+        <h1 class="brand">${brand}</h1>
+        <p class="login-sub">Questo account non fa parte di ${esc(APP)}.</p>
+        <button class="btn-primary" data-action="logout">Esci</button>
+      </div>
+    </section>`;
+}
+
+const erroreAccesso = (e) => ({
+  'auth/invalid-credential': 'Email o password non corrette.',
+  'auth/wrong-password': 'Email o password non corrette.',
+  'auth/user-not-found': 'Email o password non corrette.',
+  'auth/invalid-email': "L'email non sembra giusta.",
+  'auth/too-many-requests': 'Troppi tentativi: riprova tra qualche minuto.',
+  'auth/network-request-failed': 'Sembra che non ci sia connessione.',
+  'auth/missing-password': 'Scrivi la password.',
+}[e?.code] || 'Non è stato possibile entrare. Riprova.');
+
+function bindLogin() {
+  const form = document.getElementById('loginForm');
+  if (!form) return;
+  const err = document.getElementById('loginError');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { email, password } = Object.fromEntries(new FormData(form));
+    const btn = form.querySelector('[type=submit]');
+    btn.disabled = true; btn.textContent = 'Un attimo…'; err.textContent = '';
+    try { await store.signIn(email.trim(), password); }
+    catch (ex) { err.textContent = erroreAccesso(ex); btn.disabled = false; btn.textContent = 'Entra'; }
+  });
+  document.getElementById('resetBtn').addEventListener('click', async () => {
+    const email = form.email.value.trim();
+    if (!email) { err.textContent = 'Scrivi prima la tua email qui sopra.'; form.email.focus(); return; }
+    try {
+      await store.resetPassword(email);
+      err.textContent = '';
+      toast('Controlla la posta: c’è il link per scegliere la password');
+    } catch (ex) { err.textContent = erroreAccesso(ex); }
+  });
+}
+
+/* ───────── Home ───────── */
+function coverCard(v, { eager = false } = {}) {
+  const kicker = [v.paese, quando(v.dal)].filter(Boolean).join(' · ');
+  return `
+    <a class="cover-card" href="#/viaggi/${esc(v.id)}" style="--accent:${esc(v.accento || '#b4523a')}">
       ${photo(v.copertina, v.citta, { vt: `cover-${v.id}`, eager })}
       <div class="cover-text">
-        <p class="kicker">${esc(v.paese)} · ${esc(v.quando)}</p>
+        ${kicker ? `<p class="kicker">${esc(kicker)}</p>` : ''}
         <h2 class="cover-title" style="view-transition-name:title-${esc(v.id)}">${esc(v.citta)}</h2>
       </div>
     </a>`;
 }
 
+// Un ricordo per la Home: un anniversario se c'è, altrimenti una foto scelta a caso (la stessa per tutto il giorno)
+function ricordoDelGiorno() {
+  const oggi = new Date();
+  const oggi0 = new Date(oggi.getFullYear(), oggi.getMonth(), oggi.getDate());
+  const vicino = (s) => {
+    const d = parseISO(s);
+    if (!d || d.getFullYear() >= oggi.getFullYear()) return 0;
+    const stessa = new Date(oggi.getFullYear(), d.getMonth(), d.getDate());
+    return Math.abs((stessa - oggi0) / 864e5) <= 2 ? oggi.getFullYear() - d.getFullYear() : 0;
+  };
+  const anni = (n) => (n === 1 ? 'Un anno fa, in questi giorni' : `${n} anni fa, in questi giorni`);
+  for (const v of viaggiOrdinati()) {
+    const n = vicino(v.dal);
+    if (n && v.copertina) return { etichetta: anni(n), foto: v.copertina, data: periodo(v.dal, v.al), testo: v.sottotitolo || `Partivamo per ${v.citta}.`, href: `#/viaggi/${v.id}` };
+  }
+  for (const s of state.storia) {
+    const n = !s.soloMese && vicino(s.data);
+    if (n) return { etichetta: anni(n), foto: s.foto, data: fmt(s.data, LUNGA), testo: s.titolo, href: '#/storia' };
+  }
+  const pool = [];
+  state.viaggi.forEach((v) => v.copertina && pool.push({ foto: v.copertina, data: periodo(v.dal, v.al), testo: v.citta, href: `#/viaggi/${v.id}` }));
+  state.blocchi.forEach((b) => {
+    const v = trovaViaggio(b.viaggio);
+    (b.foto || []).forEach((f) => v && pool.push({ foto: f, data: [v.citta, quando(v.dal)].filter(Boolean).join(' · '), testo: b.didascalia || v.citta, href: `#/viaggi/${v.id}` }));
+  });
+  state.storia.forEach((s) => s.foto && pool.push({ foto: s.foto, data: fmt(s.data, LUNGA), testo: s.titolo, href: '#/storia' }));
+  if (!pool.length) return null;
+  const seme = [...iso(oggi)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  return { etichetta: 'Il ricordo di oggi', ...pool[seme % pool.length] };
+}
+
 function viewHome() {
   const oggi = new Date();
-  const giorni = giorniTra(inizio, oggi);
-  const unAnnoFa = new Date(oggi); unAnnoFa.setFullYear(oggi.getFullYear() - 1);
+  const nome = nomeDi(store.uid());
+  const inizio = state.coppia?.inizio;
+  const ultimo = viaggiOrdinati()[0];
+  const ric = ricordoDelGiorno();
+  const giorni = inizio ? giorniTra(inizio, iso(oggi)) : 0;
   return `
     <section class="page home">
-      <header>
-        <p class="kicker">${esc(fmtData(oggi, { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
-        <h1 class="display">Noi due</h1>
-      </header>
-      <span class="demo-note">Contenuti dimostrativi inventati</span>
-
-      <div class="counter card">
-        <span class="counter-num">${giorni.toLocaleString('it-IT')}</span>
-        <span class="counter-label">giorni insieme<br><small>dal ${esc(fmtData(inizio, { day: 'numeric', month: 'long', year: 'numeric' }))}</small></span>
-      </div>
-
-      <h2 class="section-label">Un anno fa oggi</h2>
-      <article class="memory card">
-        ${photo(ricordo.foto, 'Un anno fa')}
-        <div class="memory-body">
-          <p class="memory-date">${esc(fmtData(unAnnoFa, { day: 'numeric', month: 'long', year: 'numeric' }))}</p>
-          <p class="memory-text">${esc(ricordo.testo)}</p>
+      <header class="head-row">
+        <div>
+          <p class="kicker">${esc(cap(oggi.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })))}</p>
+          <h1 class="display brand">${brand}</h1>
         </div>
-      </article>
+        <button class="icon-btn" data-action="settings" aria-label="Impostazioni">${ico.gear}</button>
+      </header>
+      ${state.mode === 'demo' ? '<span class="demo-note">Modalità dimostrativa · contenuti inventati</span>' : `<p class="hello">${nome ? `Ciao ${esc(nome)}` : ''}</p>`}
 
-      <h2 class="section-label">Ultimo viaggio</h2>
-      ${coverCard(viaggi[0])}
+      ${inizio ? `
+        <button class="counter card" data-action="settings">
+          <span class="counter-num">${giorni.toLocaleString('it-IT')}</span>
+          <span class="counter-label">giorni insieme<br><small>dal ${esc(fmt(inizio, LUNGA))}</small></span>
+        </button>` : `
+        <button class="counter card counter-empty" data-action="settings">
+          <span class="counter-label">Da quando state insieme?<br><small>Tocca per impostare la data</small></span>
+        </button>`}
 
-      <button class="add-row" data-action="add">${ico.plus.replace('<svg', '<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"')} Aggiungi un ricordo</button>
+      ${ric ? `
+        <h2 class="section-label">${esc(ric.etichetta)}</h2>
+        <a class="memory card" href="${ric.href}">
+          ${photo(ric.foto, ric.testo)}
+          <div class="memory-body">
+            <p class="memory-date">${esc(ric.data)}</p>
+            <p class="memory-text">${esc(ric.testo)}</p>
+          </div>
+        </a>` : ''}
+
+      ${ultimo ? `<h2 class="section-label">Ultimo viaggio</h2>${coverCard(ultimo)}` : ''}
+
+      ${plusRow('Aggiungi un ricordo', 'quick-add')}
     </section>`;
 }
 
+/* ───────── Viaggi ───────── */
 function viewViaggi() {
-  const totGiorni = viaggi.reduce((n, v) => n + giorniTra(v.dal, v.al) + 1, 0);
+  const list = viaggiOrdinati();
+  const tot = list.reduce((n, v) => n + (v.dal && v.al ? giorniTra(v.dal, v.al) + 1 : 0), 0);
   return `
     <section class="page">
       <header>
         <p class="kicker">La nostra rivista</p>
         <h1 class="display">Viaggi</h1>
-        <p class="page-sub">${viaggi.length} viaggi · ${totGiorni} giorni in giro insieme</p>
+        ${list.length ? `<p class="page-sub">${list.length} ${list.length === 1 ? 'viaggio' : 'viaggi'}${tot ? ` · ${tot} giorni in giro insieme` : ''}</p>` : ''}
       </header>
-      <div class="trip-list">
-        ${viaggi.map((v, i) => coverCard(v, { eager: i < 2 })).join('')}
-      </div>
-      <button class="add-row new-trip" data-action="soon">${ico.plus.replace('<svg', '<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"')} Nuovo viaggio</button>
+      ${list.length
+        ? `<div class="trip-list">${list.map((v, i) => coverCard(v, { eager: i < 2 })).join('')}</div>`
+        : empty('Il primo viaggio vi aspetta', 'Create la pagina di un viaggio, poi aggiungete solo quello che vi va: foto, due righe, i posti.')}
+      ${plusRow('Nuovo viaggio', 'trip-new', 'style="margin-top:18px"')}
     </section>`;
 }
 
-function block(b) {
+function blockContent(b) {
   switch (b.tipo) {
     case 'testo':
-      return `<div class="b-text"><p>${esc(b.testo)}</p></div>`;
-    case 'foto':
-      return `<figure class="b-photo${b.verticale ? ' tall' : ''}">${photo(b.src, b.didascalia || '')}${b.didascalia ? `<figcaption>${esc(b.didascalia)}</figcaption>` : ''}</figure>`;
-    case 'coppia':
-      return `<figure class="b-pair"><div class="pair">${b.foto.map((s) => photo(s, '')).join('')}</div>${b.didascalia ? `<figcaption>${esc(b.didascalia)}</figcaption>` : ''}</figure>`;
+      return `<div class="b-text">${paragrafi(b.testo)}</div>`;
+    case 'foto': {
+      const f = (b.foto || []).filter((x) => x?.url || x?.thumb);
+      if (!f.length) return '';
+      const caption = b.didascalia ? `<figcaption>${esc(b.didascalia)}</figcaption>` : '';
+      if (f.length === 1) {
+        const tall = b.verticale || (f[0].w && f[0].h > f[0].w * 1.1);
+        return `<figure class="b-photo${tall ? ' tall' : ''}">${photo(f[0], b.didascalia, { zoom: true })}${caption}</figure>`;
+      }
+      const n = Math.min(f.length, 4);
+      return `<figure class="b-gallery n${n}"><div class="grid">${f.map((x, i) => photo(x, '', { small: !(n === 3 && i === 0), zoom: true })).join('')}</div>${caption}</figure>`;
+    }
     case 'luogo': {
-      const url = `https://maps.apple.com/?q=${encodeURIComponent(b.nome)}&ll=${b.lat},${b.lng}`;
-      return `<a class="b-place" href="${url}" target="_blank" rel="noopener"><span class="icon-tile">${ico.pin}</span><span><h3>${esc(b.nome)}</h3>${b.nota ? `<p>${esc(b.nota)}</p>` : ''}<p class="open">Apri in Mappe</p></span></a>`;
+      const q = encodeURIComponent(b.nome || '');
+      const coords = b.lat != null && b.lat !== '' && b.lng != null && b.lng !== '';
+      const url = coords ? `https://maps.apple.com/?q=${q}&ll=${b.lat},${b.lng}` : `https://maps.apple.com/?q=${q}`;
+      return `<a class="b-place" href="${esc(url)}" target="_blank" rel="noopener"><span class="icon-tile">${ico.pin}</span><span><h3>${esc(b.nome)}</h3>${b.nota ? `<p>${esc(b.nota)}</p>` : ''}<p class="open">Apri in Mappe</p></span></a>`;
     }
     case 'frase':
       return `<figure class="b-quote"><blockquote>${esc(b.testo)}</blockquote>${b.autore ? `<cite>— ${esc(b.autore)}</cite>` : ''}</figure>`;
     case 'biglietto':
-      return `<div class="b-ticket"><div class="t-main"><small>Biglietto</small><b>${esc(b.titolo)}</b><span>${esc(b.dettaglio || '')}</span></div><div class="t-side">${esc(b.prezzo || '')}</div></div>`;
+      return `<div class="b-ticket"><div class="t-main"><small>Biglietto</small><b>${esc(b.titolo)}</b>${b.dettaglio ? `<span>${esc(b.dettaglio)}</span>` : ''}</div>${b.prezzo ? `<div class="t-side">${esc(b.prezzo)}</div>` : ''}</div>`;
     case 'link': {
-      let host = b.url; try { host = new URL(b.url).hostname.replace(/^www\./, ''); } catch {}
-      return `<a class="b-link" href="${esc(b.url)}" target="_blank" rel="noopener"><span class="icon-tile">${ico.link}</span><span><h3>${esc(b.titolo)}</h3><p>${esc(host)}</p></span></a>`;
+      const url = safeUrl(b.url);
+      let host = url;
+      try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { /* resta l'indirizzo */ }
+      return `<a class="b-link" href="${esc(url)}" target="_blank" rel="noopener"><span class="icon-tile">${ico.link}</span><span><h3>${esc(b.titolo || host)}</h3><p>${esc(host)}</p></span></a>`;
     }
     default:
       return '';
   }
 }
 
-function viewViaggio({ id }) {
-  const v = viaggi.find((x) => x.id === id);
-  if (!v) return `<section class="page"><h1 class="display">Viaggio non trovato</h1><p><a href="#/viaggi">Torna ai viaggi</a></p></section>`;
+function blockHTML(b, edit) {
+  const inner = blockContent(b);
+  if (!edit) return inner;
+  const d = `data-id="${esc(b.id)}"`;
+  return `<div class="blk">${inner}${tools([
+    ['blk-move', ico.up, 'Sposta su', `${d} data-dir="-1"`],
+    ['blk-move', ico.down, 'Sposta giù', `${d} data-dir="1"`],
+    ['blk-edit', ico.pencil, 'Modifica', d],
+    ['blk-del', ico.trash, 'Elimina', d],
+  ])}</div>`;
+}
 
-  const blocchi = v.giorni.flatMap((g) => g.blocchi);
-  const nFoto = blocchi.reduce((n, b) => n + (b.tipo === 'foto' ? 1 : b.tipo === 'coppia' ? b.foto.length : 0), 0) + (v.rullino || 0);
-  const nLuoghi = blocchi.filter((b) => b.tipo === 'luogo').length;
-  const nGiorni = giorniTra(v.dal, v.al) + 1;
+function dayHTML(v, d, i, blocks, edit) {
+  const n = numeroGiorno(v, d, i);
+  const titolo = d.titolo || (d.data ? giornoLabel(d.data) : `Giorno ${n}`);
+  const dd = `data-trip="${esc(v.id)}" data-id="${esc(d.id)}"`;
+  return `
+    <section class="day" id="day-${esc(d.id)}">
+      <header class="day-head">
+        <span class="day-num">Giorno ${n}</span>
+        <h2>${esc(titolo)}</h2>
+        ${d.data && d.titolo ? `<time>${esc(giornoLabel(d.data))}</time>` : ''}
+        ${edit ? tools([['day-edit', ico.pencil, 'Modifica giornata', dd], ['day-del', ico.trash, 'Elimina giornata', dd]]) : ''}
+      </header>
+      ${blocks.map((b) => blockHTML(b, edit)).join('')}
+      ${edit ? `<button class="add-inline" data-action="add-block" data-id="${esc(v.id)}" data-day="${esc(d.id)}">${ico.plus} Aggiungi qui</button>` : ''}
+    </section>`;
+}
 
-  const shown = Math.min(9, v.rullino || 0);
-  const roll = v.rullino ? `
+function rollHTML(v, roll, edit) {
+  if (!roll.length && !edit) return '';
+  const max = 12;
+  const all = ui.rollAll[v.id] || roll.length <= max;
+  const shown = all ? roll : roll.slice(0, max);
+  return `
     <section class="roll">
-      <header><h2>Rullino</h2><span>${v.rullino} foto</span></header>
-      <div class="roll-grid">
-        ${Array.from({ length: shown }, (_, i) => {
-          const pool = [v.copertina, ...blocchi.flatMap((b) => b.tipo === 'foto' ? [b.src] : b.tipo === 'coppia' ? b.foto : [])];
-          const tile = photo(pool[i % pool.length].replace(/\/\d+px-/, '/500px-'), '');
-          return i === shown - 1 && v.rullino > shown ? tile.replace(/<\/div>$/, `<span class="more">+${v.rullino - shown + 1}</span></div>`) : tile;
-        }).join('')}
-      </div>
-    </section>` : '';
+      <header><h2>Rullino</h2><span>${roll.length} foto</span></header>
+      ${roll.length ? `<div class="roll-grid">${shown.map((r, i) => {
+        const more = !all && i === shown.length - 1;
+        return `<div class="roll-tile">${photo(r.foto, '', { small: true, zoom: !more })}${more ? `<button class="more" data-action="roll-all" data-id="${esc(v.id)}">+${roll.length - max + 1}</button>` : ''}${edit ? `<button class="tile-del" data-action="roll-del" data-id="${esc(r.id)}" aria-label="Elimina foto">${ico.x}</button>` : ''}</div>`;
+      }).join('')}</div>` : ''}
+      <button class="add-inline" data-action="roll-add" data-id="${esc(v.id)}">${ico.plus} Aggiungi al rullino</button>
+    </section>`;
+}
+
+function viewViaggio({ id }) {
+  const v = trovaViaggio(id);
+  if (!v) return `<section class="page"><h1 class="display">Viaggio non trovato</h1><p><a href="#/viaggi">Torna ai viaggi</a></p></section>`;
+  const blocks = blocchiDi(id);
+  const days = giorniDi(v);
+  const roll = rullinoDi(id);
+  const dayIds = new Set(days.map((d) => d.id));
+  const intro = blocks.filter((b) => !dayIds.has(b.giorno));
+  const nFoto = blocks.reduce((n, b) => n + (b.foto?.length || 0), 0) + roll.length;
+  const nLuoghi = blocks.filter((b) => b.tipo === 'luogo').length;
+  const nGiorni = v.dal && v.al ? giorniTra(v.dal, v.al) + 1 : days.length;
+  const stats = [[nGiorni, 'giorno', 'giorni'], [nFoto, 'foto', 'foto'], [nLuoghi, 'luogo', 'luoghi']].filter(([x]) => x > 0);
+  const e = ui.edit;
+  const kicker = [v.paese, periodo(v.dal, v.al)].filter(Boolean).join(' · ');
 
   return `
-    <article class="trip" style="--accent:${esc(v.accento)}">
-      <header class="hero">
+    <article class="trip${e ? ' editing' : ''}" style="--accent:${esc(v.accento || '#b4523a')}">
+      <header class="hero${v.copertina ? '' : ' no-cover'}">
         ${photo(v.copertina, v.citta, { vt: `cover-${v.id}`, eager: true })}
-        <a href="#/viaggi" class="back-btn" data-back aria-label="Torna indietro">${ico.back}</a>
+        <a href="#/viaggi" class="back-btn glass" data-back aria-label="Torna indietro">${ico.back}</a>
+        <button class="edit-btn glass" data-action="toggle-edit">${e ? 'Fine' : 'Modifica'}</button>
         <div class="hero-text">
-          <p class="kicker">${esc(v.paese)} · ${esc(v.periodo)}</p>
+          ${kicker ? `<p class="kicker">${esc(kicker)}</p>` : ''}
           <h1 class="hero-title" style="view-transition-name:title-${esc(v.id)}">${esc(v.citta)}</h1>
-          <p class="hero-sub">${esc(v.sottotitolo)}</p>
+          ${v.sottotitolo ? `<p class="hero-sub">${esc(v.sottotitolo)}</p>` : ''}
         </div>
       </header>
       <div class="trip-body">
-        <ul class="stats">
-          <li><b>${nGiorni}</b>giorni</li>
-          <li><b>${nFoto}</b>foto</li>
-          <li><b>${nLuoghi}</b>${nLuoghi === 1 ? 'luogo' : 'luoghi'}</li>
-        </ul>
-        ${v.giorni.map((g, i) => `
-          <section class="day">
-            <header class="day-head">
-              <span class="day-num">Giorno ${i + 1}</span>
-              <h2>${esc(g.titolo)}</h2>
-              <time>${esc(g.data)}</time>
-            </header>
-            ${g.blocchi.map(block).join('')}
-          </section>`).join('')}
-        ${roll}
-        <p class="trip-end">Fine del viaggio, per ora.</p>
+        ${e ? `<div class="edit-bar">
+          <button class="chip-btn" data-action="trip-edit" data-id="${esc(v.id)}">${ico.pencil} Dettagli e copertina</button>
+          <button class="chip-btn" data-action="day-new" data-id="${esc(v.id)}">${ico.giornata} Nuova giornata</button>
+        </div>` : ''}
+        ${stats.length ? `<ul class="stats">${stats.map(([x, s, p]) => `<li><b>${x}</b>${x === 1 ? s : p}</li>`).join('')}</ul>` : ''}
+        ${intro.length || (e && !days.length) ? `<section class="day intro">${intro.map((b) => blockHTML(b, e)).join('')}${e ? `<button class="add-inline" data-action="add-block" data-id="${esc(v.id)}" data-day="">${ico.plus} Aggiungi qui</button>` : ''}</section>` : ''}
+        ${days.map((d, i) => dayHTML(v, d, i, blocks.filter((b) => b.giorno === d.id), e)).join('')}
+        ${!blocks.length && !roll.length ? empty('Ancora tutto da scrivere', 'Tocca + per aggiungere il primo ricordo: una foto, due righe, un posto.') : ''}
+        ${rollHTML(v, roll, e)}
+        ${blocks.length ? '<p class="trip-end">Fine del viaggio, per ora.</p>' : ''}
       </div>
-      <button class="fab" data-action="add" aria-label="Aggiungi un ricordo">${ico.plus}</button>
+      <button class="fab" data-action="add-block" data-id="${esc(v.id)}" aria-label="Aggiungi un ricordo">${ico.plus}</button>
     </article>`;
 }
 
+/* ───────── Storia ───────── */
+const dataStoria = (s) => (s.soloMese ? cap(fmt(s.data, { month: 'long', year: 'numeric' })) : fmt(s.data, LUNGA));
+
 function viewStoria() {
+  const items = [...state.storia].sort((a, b) => (a.data || '').localeCompare(b.data || '') || ms(a.creato) - ms(b.creato));
+  const e = ui.edit;
   return `
     <section class="page">
-      <header>
-        <p class="kicker">Anteprima dell'atmosfera</p>
-        <h1 class="display">La nostra storia</h1>
-        <p class="page-sub">Questa sezione la costruiamo dopo: per ora serve a vedere il tono.</p>
+      <header class="head-row">
+        <div>
+          <p class="kicker">Da quel giorno</p>
+          <h1 class="display">La nostra storia</h1>
+        </div>
+        ${items.length ? `<button class="pill-btn" data-action="toggle-edit">${e ? 'Fine' : 'Modifica'}</button>` : ''}
       </header>
-      <ol class="timeline">
-        ${storia.map((s) => `
-          <li>
-            <p class="kicker">${esc(s.data)}</p>
-            <h3>${esc(s.titolo)}</h3>
-            <p>${esc(s.testo)}</p>
-            ${s.foto ? photo(s.foto, s.titolo) : ''}
-          </li>`).join('')}
-      </ol>
+      ${items.length ? `<ol class="timeline">${items.map((s) => `
+        <li>
+          <p class="kicker">${esc(dataStoria(s))}</p>
+          <h3>${esc(s.titolo)}</h3>
+          ${s.testo ? `<div class="tl-text">${paragrafi(s.testo)}</div>` : ''}
+          ${s.foto ? photo(s.foto, s.titolo, { zoom: true }) : ''}
+          ${e ? tools([['storia-edit', ico.pencil, 'Modifica', `data-id="${esc(s.id)}"`], ['storia-del', ico.trash, 'Elimina', `data-id="${esc(s.id)}"`]]) : ''}
+        </li>`).join('')}</ol>`
+        : empty('Scrivete il primo capitolo', 'Il primo messaggio, il primo appuntamento, il primo viaggio: un momento alla volta.')}
+      ${plusRow('Aggiungi un momento', 'storia-new')}
     </section>`;
 }
 
-function progress() {
-  const tutte = insieme.flatMap((g) => g.voci);
-  return { fatte: tutte.filter((x) => x.fatto).length, totale: tutte.length };
-}
-
-function groupHead(g) {
-  const fatte = g.voci.filter((x) => x.fatto).length;
-  return `<div class="group-head"><h2>${esc(g.titolo)}</h2><small>${fatte} di ${g.voci.length}</small></div>
-    <div class="bar"><i style="--w:${g.voci.length ? (fatte / g.voci.length) * 100 : 0}%"></i></div>`;
-}
-
+/* ───────── Insieme ───────── */
 function viewInsieme() {
-  const { fatte, totale } = progress();
+  const fatte = state.voci.filter((x) => x.fatto).length;
+  const totale = state.voci.length;
+  const e = ui.edit;
   return `
     <section class="page">
-      <header>
-        <p class="kicker">Anteprima dell'atmosfera</p>
-        <h1 class="display">Insieme</h1>
-        <div class="together-summary">
-          <span class="ring" style="--p:${totale ? (fatte / totale) * 100 : 0}"></span>
-          <p><b>${fatte} di ${totale} fatte</b>Posti, piatti e idee da vivere insieme</p>
+      <header class="head-row">
+        <div>
+          <p class="kicker">Da vivere insieme</p>
+          <h1 class="display">Insieme</h1>
         </div>
+        ${totale ? `<button class="pill-btn" data-action="toggle-edit">${e ? 'Fine' : 'Modifica'}</button>` : ''}
       </header>
+      ${totale ? `<div class="together-summary">
+        <span class="ring" style="--p:${(fatte / totale) * 100}"></span>
+        <p><b>${fatte} di ${totale} fatte</b>Posti, piatti e idee da vivere insieme</p>
+      </div>` : '<p class="page-sub">Posti dove andare, piatti da provare, cose da fare: scrivetele qui e spuntatele insieme.</p>'}
       <div class="lists">
-        ${insieme.map((g, gi) => `
-          <div class="todo-group tint-${esc(g.colore)}" data-group="${gi}">
-            ${groupHead(g)}
-            ${g.voci.map((x, xi) => `
-              <button class="todo${x.fatto ? ' done' : ''}" data-action="todo" data-g="${gi}" data-i="${xi}" aria-pressed="${!!x.fatto}">
-                <span class="check">${ico.check}</span><span>${esc(x.t)}</span>
-              </button>`).join('')}
-            <button class="todo add" data-action="soon"><span class="check">${ico.plus}</span><span>Aggiungi</span></button>
-          </div>`).join('')}
+        ${LISTE.map((l) => {
+          const voci = vociDi(l.id);
+          const f = voci.filter((x) => x.fatto).length;
+          return `
+          <div class="todo-group tint-${l.colore}">
+            <div class="group-head"><h2>${esc(l.titolo)}</h2>${voci.length ? `<small>${f} di ${voci.length}</small>` : ''}</div>
+            ${voci.length ? `<div class="bar"><i style="--w:${(f / voci.length) * 100}%"></i></div>` : ''}
+            ${voci.map((x) => `
+              <div class="todo-row">
+                <button class="todo${x.fatto ? ' done' : ''}" data-action="todo" data-id="${esc(x.id)}" aria-pressed="${!!x.fatto}">
+                  <span class="check">${ico.check}</span><span class="todo-text">${esc(x.testo)}</span>
+                </button>
+                ${e ? `<button class="todo-del" data-action="voce-del" data-id="${esc(x.id)}" aria-label="Elimina">${ico.x}</button>` : ''}
+              </div>`).join('')}
+            <button class="todo add" data-action="voce-new" data-lista="${l.id}"><span class="check">${ico.plus}</span><span>Aggiungi</span></button>
+          </div>`;
+        }).join('')}
       </div>
     </section>`;
 }
 
-/* ───────── interazioni ───────── */
-document.addEventListener('click', (e) => {
-  const act = e.target.closest('[data-action]');
-  if (act) {
-    const a = act.dataset.action;
-    if (a === 'add') openSheet();
-    if (a === 'soon') { closeSheet(); toast('Arriva nel prossimo passo'); }
-    if (a === 'todo') {
-      const voce = insieme[act.dataset.g].voci[act.dataset.i];
-      voce.fatto = !voce.fatto;
-      act.classList.toggle('done', voce.fatto);
-      act.setAttribute('aria-pressed', voce.fatto);
-      const card = act.closest('.todo-group');
-      const g = insieme[act.dataset.g];
-      const fatteG = g.voci.filter((x) => x.fatto).length;
-      card.querySelector('.group-head small').textContent = `${fatteG} di ${g.voci.length}`;
-      card.querySelector('.bar i').style.setProperty('--w', `${(fatteG / g.voci.length) * 100}%`);
-      const { fatte, totale } = progress();
-      document.querySelector('.together-summary .ring').style.setProperty('--p', (fatte / totale) * 100);
-      document.querySelector('.together-summary b').textContent = `${fatte} di ${totale} fatte`;
+/* ───────── foglio in basso (moduli) ───────── */
+function openSheet({ title, sub = '', body, onMount }) {
+  const wasOpen = !sheet.hidden && sheet.classList.contains('open');
+  sheet.innerHTML = `<div class="sheet-handle"></div><div class="sheet-scroll"><h3 id="sheetTitle">${esc(title)}</h3>${sub ? `<p class="sheet-sub">${esc(sub)}</p>` : ''}${body}</div>`;
+  const acc = document.body.style.getPropertyValue('--sheet-accent');
+  sheet.style.setProperty('--accent', acc || '');
+  sheet.classList.toggle('trip-accent', !!acc);
+  if (!wasOpen) {
+    sheet.hidden = backdrop.hidden = false;
+    sheet.getBoundingClientRect();
+    sheet.classList.add('open');
+    backdrop.classList.add('open');
+  } else {
+    sheet.querySelector('.sheet-scroll').animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' });
+  }
+  onMount?.(sheet);
+}
+
+function closeSheet() {
+  if (sheet.hidden) return;
+  sheet.classList.remove('open');
+  backdrop.classList.remove('open');
+  document.activeElement?.blur?.();
+  setTimeout(() => { if (!sheet.classList.contains('open')) { sheet.hidden = backdrop.hidden = true; sheet.innerHTML = ''; } }, 450);
+}
+
+backdrop.addEventListener('click', closeSheet);
+
+// il foglio si chiude trascinandolo giù dalla maniglia
+let sheetY = null;
+sheet.addEventListener('touchstart', (e) => {
+  if (!e.target.closest('.sheet-handle, #sheetTitle')) return;
+  sheetY = e.touches[0].clientY;
+  sheet.style.transition = 'none';
+}, { passive: true });
+sheet.addEventListener('touchmove', (e) => {
+  if (sheetY === null) return;
+  sheet.style.transform = `translateY(${Math.max(0, e.touches[0].clientY - sheetY)}px)`;
+}, { passive: true });
+sheet.addEventListener('touchend', (e) => {
+  if (sheetY === null) return;
+  const dy = e.changedTouches[0].clientY - sheetY;
+  sheetY = null;
+  sheet.style.transition = '';
+  sheet.style.transform = '';
+  if (dy > 90) closeSheet();
+});
+
+// con la tastiera aperta il foglio resta sopra la tastiera
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const fit = () => sheet.style.setProperty('--kb', `${Math.max(0, innerHeight - vv.height - vv.offsetTop)}px`);
+  vv.addEventListener('resize', fit);
+  vv.addEventListener('scroll', fit);
+}
+
+const field = (label, input, cls = '') => `<label class="field ${cls}"><span>${label}</span>${input}</label>`;
+const inp = (name, value = '', attrs = '') => `<input name="${name}" value="${esc(value)}" ${attrs}>`;
+const area = (name, value = '', attrs = '') => `<textarea name="${name}" ${attrs}>${esc(value)}</textarea>`;
+const valori = (form) => Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
+const submitBtn = (label) => `<button class="btn-primary" type="submit">${label}</button>`;
+
+function busy(form, label) {
+  const btn = form.querySelector('[type=submit]');
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = label;
+  return { set: (t) => { btn.textContent = t; }, done: () => { btn.disabled = false; btn.textContent = orig; } };
+}
+
+// scelta foto con anteprime: tiene le foto già salvate e quelle nuove dal telefono
+function picker(container, existing = [], { multiple = true } = {}) {
+  const items = existing.filter(Boolean).map((f) => ({ f }));
+  const draw = () => {
+    container.innerHTML = items.map((it, i) => `
+      <div class="pick-tile"><img src="${esc(it.f ? it.f.thumb || it.f.url : it.url)}" alt=""><button type="button" data-rm="${i}" aria-label="Togli">${ico.x}</button></div>`).join('')
+      + `<label class="pick-add">${ico.plus}<span>${items.length ? (multiple ? 'Altre' : 'Cambia') : 'Scegli'}</span><input type="file" accept="image/*" ${multiple ? 'multiple' : ''} hidden></label>`;
+  };
+  container.addEventListener('click', (e) => {
+    const rm = e.target.closest('[data-rm]');
+    if (!rm) return;
+    const [it] = items.splice(Number(rm.dataset.rm), 1);
+    if (it?.url) URL.revokeObjectURL(it.url);
+    draw();
+  });
+  container.addEventListener('change', (e) => {
+    if (e.target.type !== 'file') return;
+    const files = [...e.target.files];
+    if (!files.length) return;
+    if (!multiple) items.splice(0, items.length);
+    files.forEach((file) => items.push({ file, url: URL.createObjectURL(file) }));
+    draw();
+  });
+  draw();
+  return {
+    items,
+    nuovi: () => items.filter((it) => it.file).map((it) => it.file),
+    rimossi: () => existing.filter((f) => f && !items.some((it) => it.f === f)),
+    open: () => container.querySelector('input[type=file]')?.click(),
+  };
+}
+
+// carica le foto nuove mantenendo l'ordine scelto
+async function risolviFoto(pk, cartella, onProgress) {
+  const files = pk.nuovi();
+  const nuove = files.length ? await caricaTante(files, cartella, onProgress) : [];
+  let k = 0;
+  return pk.items.map((it) => (it.f ? it.f : nuove[k++]));
+}
+
+function pickFiles(multiple = true) {
+  return new Promise((resolve) => {
+    const i = document.createElement('input');
+    i.type = 'file';
+    i.accept = 'image/*';
+    i.multiple = multiple;
+    i.hidden = true;
+    document.body.appendChild(i);
+    i.addEventListener('change', () => { resolve([...i.files]); i.remove(); }, { once: true });
+    i.click();
+  });
+}
+
+const percent = (x) => `${Math.round(x * 100)}%`;
+
+/* ───────── editor dei viaggi ───────── */
+function openTripEditor(v = null) {
+  const isNew = !v;
+  const t = v || {};
+  const scelto = t.accentoManuale ? t.accento : 'auto';
+  openSheet({
+    title: isNew ? 'Nuovo viaggio' : 'Dettagli del viaggio',
+    sub: isNew ? 'Basta il nome: il resto potete aggiungerlo quando volete.' : '',
+    body: `
+      <form class="form" id="tripForm" novalidate>
+        ${field('Dove', inp('citta', t.citta, 'required placeholder="Vienna" autocapitalize="words"'))}
+        ${field('Paese (facoltativo)', inp('paese', t.paese, 'placeholder="Austria" autocapitalize="words"'))}
+        <div class="field-row">
+          ${field('Dal', inp('dal', t.dal, 'type="date"'))}
+          ${field('Al', inp('al', t.al, 'type="date"'))}
+        </div>
+        ${field('Una frase che lo racconta (facoltativa)', inp('sottotitolo', t.sottotitolo, 'placeholder="Caffè, musei e neve a sorpresa"'))}
+        <div class="field"><span>Copertina</span><div class="picker" id="coverPicker"></div></div>
+        <div class="field"><span>Colore del viaggio</span>
+          <div class="swatches">
+            <label class="swatch auto" title="Preso dalla copertina"><input type="radio" name="accento" value="auto" ${scelto === 'auto' ? 'checked' : ''}><span>Auto</span></label>
+            ${COLORI.map((c) => `<label class="swatch" style="--c:${c}"><input type="radio" name="accento" value="${c}" ${scelto === c ? 'checked' : ''}><span></span></label>`).join('')}
+          </div>
+        </div>
+        ${submitBtn(isNew ? 'Crea il viaggio' : 'Salva')}
+        ${isNew ? '' : '<button class="btn-danger" type="button" id="tripDelete">Elimina questo viaggio</button>'}
+      </form>`,
+    onMount(el) {
+      const form = el.querySelector('#tripForm');
+      const pk = picker(el.querySelector('#coverPicker'), [t.copertina], { multiple: false });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const d = valori(form);
+        if (!d.citta) { form.citta.focus(); return; }
+        if (d.dal && d.al && d.al < d.dal) [d.dal, d.al] = [d.al, d.dal];
+        if (d.dal && !d.al) d.al = d.dal;
+        const id = t.id || store.newId();
+        const b = busy(form, 'Salvo…');
+        try {
+          let copertina = pk.items[0]?.f || null;
+          const file = pk.nuovi()[0];
+          if (file) copertina = await caricaFoto(file, `viaggi/${id}`, (x) => b.set(`Carico la copertina · ${percent(x)}`));
+          pk.rimossi().forEach(eliminaFoto);
+          const manuale = !!d.accento && d.accento !== 'auto';
+          const dati = {
+            citta: d.citta, paese: d.paese || '', dal: d.dal || '', al: d.al || '', sottotitolo: d.sottotitolo || '',
+            copertina, accentoManuale: manuale,
+            accento: manuale ? d.accento : copertina?.colore || t.accento || COLORI[0],
+          };
+          if (isNew) {
+            store.add('viaggi', { ...dati, giorni: [] }, id);
+            closeSheet();
+            go(`#/viaggi/${id}`);
+          } else {
+            store.update('viaggi', id, dati);
+            closeSheet();
+          }
+        } catch (ex) {
+          console.error(ex);
+          toast('La copertina non si è caricata, riprova');
+          b.done();
+        }
+      });
+      el.querySelector('#tripDelete')?.addEventListener('click', () => {
+        if (!confirm(`Eliminare "${t.citta}" con tutti i suoi ricordi e le sue foto? Non si può annullare.`)) return;
+        eliminaViaggio(t);
+        closeSheet();
+        replace('#/viaggi');
+      });
+    },
+  });
+}
+
+function eliminaViaggio(v) {
+  const blocks = blocchiDi(v.id);
+  const roll = rullinoDi(v.id);
+  eliminaFoto(v.copertina);
+  blocks.forEach((b) => (b.foto || []).forEach(eliminaFoto));
+  roll.forEach((r) => eliminaFoto(r.foto));
+  store.batch([
+    ...blocks.map((b) => ({ op: 'delete', col: 'blocchi', id: b.id })),
+    ...roll.map((r) => ({ op: 'delete', col: 'rullino', id: r.id })),
+    { op: 'delete', col: 'viaggi', id: v.id },
+  ]);
+}
+
+function nuovaGiornataDati(v) {
+  const ultima = giorniDi(v).filter((d) => d.data).pop();
+  const data = ultima ? piuGiorni(ultima.data, 1) : v.dal || '';
+  return { id: store.newId(), titolo: '', data: v.al && data > v.al ? v.al : data };
+}
+
+function openDayEditor(v, d = null) {
+  const g = d || nuovaGiornataDati(v);
+  openSheet({
+    title: d ? 'Modifica giornata' : 'Nuova giornata',
+    body: `
+      <form class="form" id="dayForm">
+        ${field('Titolo (facoltativo)', inp('titolo', g.titolo, 'placeholder="Arrivo ad Alfama"'))}
+        ${field('Data', inp('data', g.data, 'type="date"'))}
+        ${submitBtn(d ? 'Salva' : 'Aggiungi giornata')}
+      </form>`,
+    onMount(el) {
+      const form = el.querySelector('#dayForm');
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const { titolo, data } = valori(form);
+        const giorni = [...(v.giorni || [])];
+        const i = giorni.findIndex((x) => x.id === g.id);
+        const nuovo = { id: g.id, titolo: titolo || '', data: data || '' };
+        if (i >= 0) giorni[i] = nuovo; else giorni.push(nuovo);
+        store.update('viaggi', v.id, { giorni });
+        closeSheet();
+        if (!d) scrollToId(`day-${g.id}`);
+      });
+    },
+  });
+}
+
+function eliminaGiornata(v, id) {
+  const blocks = blocchiDi(v.id).filter((b) => b.giorno === id);
+  if (!confirm(blocks.length ? 'Eliminare la giornata? I suoi ricordi restano nel viaggio, all’inizio.' : 'Eliminare la giornata?')) return;
+  store.batch([
+    ...blocks.map((b) => ({ op: 'update', col: 'blocchi', id: b.id, data: { giorno: null } })),
+    { op: 'update', col: 'viaggi', id: v.id, data: { giorni: (v.giorni || []).filter((d) => d.id !== id) } },
+  ]);
+}
+
+function scrollToId(id) {
+  setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
+}
+
+/* ───────── aggiungere ricordi a un viaggio ───────── */
+function openAddChooser(v, day) {
+  const opts = ['foto', 'testo', 'luogo', 'frase', 'biglietto', 'link', 'rullino', 'giornata'];
+  const nomi = { foto: 'Foto', testo: 'Testo', luogo: 'Luogo', frase: 'Frase', biglietto: 'Biglietto', link: 'Link', rullino: 'Rullino', giornata: 'Giornata' };
+  openSheet({
+    title: 'Aggiungi un ricordo',
+    sub: 'Scegli solo quello che ti serve.',
+    body: `<div class="sheet-grid">${opts.map((t) => `<button type="button" data-pick="${t}">${ico[t]}<span>${nomi[t]}</span></button>`).join('')}</div>`,
+    onMount(el) {
+      el.querySelector('.sheet-grid').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-pick]');
+        if (!b) return;
+        const t = b.dataset.pick;
+        if (t === 'rullino') { const p = pickFiles(true); closeSheet(); p.then((files) => caricaRullino(v, files)); return; }
+        if (t === 'giornata') { openDayEditor(v); return; }
+        openBlockEditor(v, t, { day, autoPick: t === 'foto' });
+      });
+    },
+  });
+}
+
+function scelteDestinazione(v, corrente) {
+  const opts = [{ id: '', label: 'All’inizio' }, ...giorniDi(v).map((d, i) => ({ id: d.id, label: `Giorno ${numeroGiorno(v, d, i)}${d.titolo ? ` · ${d.titolo}` : ''}` }))];
+  return `
+    <div class="field"><span>Dove metterlo</span>
+      <div class="chips">
+        ${opts.map((o) => `<label class="chip"><input type="radio" name="giorno" value="${esc(o.id)}" ${o.id === (corrente || '') ? 'checked' : ''}><span>${esc(o.label)}</span></label>`).join('')}
+        <label class="chip"><input type="radio" name="giorno" value="__nuova"><span>+ Nuova giornata</span></label>
+      </div>
+    </div>`;
+}
+
+function openBlockEditor(v, tipo, { block = null, day, autoPick = false } = {}) {
+  const b = block || {};
+  const days = giorniDi(v);
+  const corrente = block ? (days.some((d) => d.id === b.giorno) ? b.giorno : '') : day ?? (days.length ? days[days.length - 1].id : '');
+  let campi = '';
+  switch (tipo) {
+    case 'testo':
+      campi = field('Testo', area('testo', b.testo, 'rows="7" required placeholder="Cosa è successo, cosa avete provato…"'));
+      break;
+    case 'foto':
+      campi = `<div class="field"><span>Foto · una, due o tante</span><div class="picker" id="blkPicker"></div></div>`
+        + field('Didascalia (facoltativa)', inp('didascalia', b.didascalia, 'placeholder="Il tramonto dal muretto"'));
+      break;
+    case 'luogo':
+      campi = field('Nome del posto', inp('nome', b.nome, 'required placeholder="Pastéis de Belém"'))
+        + field('Due parole (facoltative)', inp('nota', b.nota, 'placeholder="Sei pastéis in due"'))
+        + `<button type="button" class="btn-link left" id="geoBtn">${ico.pin} ${b.lat != null && b.lat !== '' ? 'Posizione salvata · aggiorna' : 'Usa la mia posizione di adesso'}</button>`
+        + `<input type="hidden" name="lat" value="${esc(b.lat ?? '')}"><input type="hidden" name="lng" value="${esc(b.lng ?? '')}">`;
+      break;
+    case 'frase':
+      campi = field('La frase', area('testo', b.testo, 'rows="3" required placeholder="Qui ci torniamo. Promesso."'))
+        + field('Chi l’ha detta, e quando (facoltativo)', inp('autore', b.autore, 'placeholder="lei, al primo tramonto"'));
+      break;
+    case 'biglietto':
+      campi = field('Cosa', inp('titolo', b.titolo, 'required placeholder="Tram 28, un museo, un concerto…"'))
+        + field('Dettagli (facoltativi)', inp('dettaglio', b.dettaglio, 'placeholder="Martim Moniz → Prazeres"'))
+        + field('Prezzo o posto (facoltativo)', inp('prezzo', b.prezzo, 'placeholder="3,10 €"'));
+      break;
+    case 'link':
+      campi = field('Indirizzo', inp('url', b.url, 'type="url" inputmode="url" autocapitalize="off" required placeholder="https://…"'))
+        + field('Titolo (facoltativo)', inp('titolo', b.titolo, 'placeholder="Il ristorante della seconda sera"'));
+      break;
+    default:
+      return;
+  }
+  openSheet({
+    title: block ? `Modifica · ${TIPI[tipo].nome}` : TIPI[tipo].nuovo,
+    body: `<form class="form" id="blkForm" novalidate>${campi}${scelteDestinazione(v, corrente)}${submitBtn(block ? 'Salva' : 'Aggiungi')}</form>`,
+    onMount(el) {
+      const form = el.querySelector('#blkForm');
+      const pk = tipo === 'foto' ? picker(el.querySelector('#blkPicker'), b.foto || []) : null;
+      if (autoPick) pk?.open();
+      el.querySelector('#geoBtn')?.addEventListener('click', (e) => {
+        const btn = e.currentTarget;
+        if (!navigator.geolocation) { toast('Posizione non disponibile'); return; }
+        btn.textContent = 'Cerco la posizione…';
+        navigator.geolocation.getCurrentPosition((p) => {
+          form.lat.value = p.coords.latitude.toFixed(5);
+          form.lng.value = p.coords.longitude.toFixed(5);
+          btn.innerHTML = `${ico.pin} Posizione salvata`;
+        }, () => { btn.innerHTML = `${ico.pin} Posizione non disponibile`; }, { enableHighAccuracy: true, timeout: 10000 });
+      });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const d = valori(form);
+        const richiesto = form.querySelector('[required]');
+        if (richiesto && !richiesto.value.trim()) { richiesto.focus(); return; }
+        if (pk && !pk.items.length) { toast('Scegli almeno una foto'); return; }
+
+        let giorno = d.giorno || null;
+        let giorni = null;
+        if (giorno === '__nuova') {
+          const g = nuovaGiornataDati(v);
+          giorni = [...(v.giorni || []), g];
+          giorno = g.id;
+        }
+
+        const dati = {};
+        if (tipo === 'testo') dati.testo = d.testo;
+        if (tipo === 'luogo') Object.assign(dati, { nome: d.nome, nota: d.nota || '', lat: d.lat ? Number(d.lat) : null, lng: d.lng ? Number(d.lng) : null });
+        if (tipo === 'frase') Object.assign(dati, { testo: d.testo, autore: d.autore || '' });
+        if (tipo === 'biglietto') Object.assign(dati, { titolo: d.titolo, dettaglio: d.dettaglio || '', prezzo: d.prezzo || '' });
+        if (tipo === 'link') Object.assign(dati, { url: safeUrl(d.url), titolo: d.titolo || '' });
+
+        if (pk) {
+          const b2 = busy(form, 'Preparo le foto…');
+          try {
+            dati.foto = await risolviFoto(pk, `viaggi/${v.id}`, (x, i, n) => b2.set(n > 1 ? `Carico ${i} di ${n} · ${percent(x)}` : `Carico · ${percent(x)}`));
+            dati.didascalia = d.didascalia || '';
+            pk.rimossi().forEach(eliminaFoto);
+          } catch (ex) {
+            console.error(ex);
+            toast(ex.message?.includes('aprire') ? ex.message : 'Le foto non si sono caricate, riprova');
+            b2.done();
+            return;
+          }
+        }
+
+        if (giorni) store.update('viaggi', v.id, { giorni });
+        if (block) {
+          const cambiaGiorno = (block.giorno || null) !== giorno;
+          store.update('blocchi', block.id, { ...dati, giorno, ...(cambiaGiorno ? { ordine: prossimoOrdine(v.id) } : {}) });
+        } else {
+          store.add('blocchi', { viaggio: v.id, tipo, giorno, ordine: prossimoOrdine(v.id), ...dati });
+        }
+        closeSheet();
+        if (!block && giorno) scrollToId(`day-${giorno}`);
+      });
+    },
+  });
+}
+
+function muoviBlocco(id, dir) {
+  const b = state.blocchi.find((x) => x.id === id);
+  const v = b && trovaViaggio(b.viaggio);
+  if (!v) return;
+  const dayIds = new Set((v.giorni || []).map((d) => d.id));
+  const gruppo = (x) => (dayIds.has(x.giorno) ? x.giorno : '');
+  const fratelli = blocchiDi(v.id).filter((x) => gruppo(x) === gruppo(b));
+  const i = fratelli.findIndex((x) => x.id === id);
+  const j = i + dir;
+  if (j < 0 || j >= fratelli.length) return;
+  const ordini = fratelli.map((x) => x.ordine ?? 0).sort((p, q) => p - q);
+  [fratelli[i], fratelli[j]] = [fratelli[j], fratelli[i]];
+  // se due blocchi hanno lo stesso numero d'ordine li rinumera
+  const unici = new Set(ordini).size === ordini.length;
+  store.batch(fratelli.map((x, k) => ({ op: 'update', col: 'blocchi', id: x.id, data: { ordine: unici ? ordini[k] : ordini[0] + k } })));
+}
+
+async function caricaRullino(v, files) {
+  if (!files?.length) return;
+  let ok = 0;
+  for (let i = 0; i < files.length; i++) {
+    try {
+      const foto = await caricaFoto(files[i], `rullino/${v.id}`, (x) => toast(`Rullino · ${i + 1} di ${files.length} · ${percent(x)}`, { sticky: true }));
+      store.add('rullino', { viaggio: v.id, foto });
+      ok++;
+    } catch (ex) {
+      console.error(ex);
     }
+  }
+  toast(ok === files.length ? (ok === 1 ? 'Foto aggiunta al rullino' : `${ok} foto aggiunte al rullino`) : `${ok} di ${files.length} foto caricate`);
+}
+
+/* ───────── Storia: editor ───────── */
+function openStoriaEditor(s = null) {
+  const t = s || {};
+  openSheet({
+    title: s ? 'Modifica momento' : 'Un momento della vostra storia',
+    body: `
+      <form class="form" id="storiaForm" novalidate>
+        ${field('Titolo', inp('titolo', t.titolo, 'required placeholder="Il primo appuntamento"'))}
+        ${field('Quando', inp('data', t.data || iso(new Date()), 'type="date"'))}
+        <label class="check-row"><input type="checkbox" name="soloMese" ${t.soloMese ? 'checked' : ''}><span>Non ricordo il giorno preciso</span></label>
+        ${field('Il racconto (facoltativo)', area('testo', t.testo, 'rows="5" placeholder="Com’è andata…"'))}
+        <div class="field"><span>Una foto (facoltativa)</span><div class="picker" id="storiaPicker"></div></div>
+        ${submitBtn(s ? 'Salva' : 'Aggiungi alla storia')}
+      </form>`,
+    onMount(el) {
+      const form = el.querySelector('#storiaForm');
+      const pk = picker(el.querySelector('#storiaPicker'), [t.foto], { multiple: false });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const d = valori(form);
+        if (!d.titolo) { form.titolo.focus(); return; }
+        const b = busy(form, 'Salvo…');
+        try {
+          let foto = pk.items[0]?.f || null;
+          const file = pk.nuovi()[0];
+          if (file) foto = await caricaFoto(file, 'storia', (x) => b.set(`Carico la foto · ${percent(x)}`));
+          pk.rimossi().forEach(eliminaFoto);
+          const dati = { titolo: d.titolo, data: d.data || iso(new Date()), soloMese: !!d.soloMese, testo: d.testo || '', foto };
+          if (s) store.update('storia', s.id, dati); else store.add('storia', dati);
+          closeSheet();
+        } catch (ex) {
+          console.error(ex);
+          toast('La foto non si è caricata, riprova');
+          b.done();
+        }
+      });
+    },
+  });
+}
+
+/* ───────── Insieme: editor ───────── */
+function openVoceEditor({ voce = null, lista = 'dove' } = {}) {
+  const corrente = voce?.lista || lista;
+  openSheet({
+    title: voce ? 'Modifica' : LISTE.find((l) => l.id === corrente)?.titolo || 'Insieme',
+    sub: voce ? '' : 'Puoi aggiungerne quante vuoi, una dopo l’altra.',
+    body: `
+      <form class="form" id="voceForm" novalidate>
+        ${field('Cosa', inp('testo', voce?.testo, 'required placeholder="Vedere l’aurora in Norvegia" autocomplete="off"'))}
+        <div class="field"><span>In quale lista</span><div class="chips">
+          ${LISTE.map((l) => `<label class="chip"><input type="radio" name="lista" value="${l.id}" ${l.id === corrente ? 'checked' : ''}><span>${esc(l.titolo)}</span></label>`).join('')}
+        </div></div>
+        ${submitBtn(voce ? 'Salva' : 'Aggiungi')}
+      </form>`,
+    onMount(el) {
+      const form = el.querySelector('#voceForm');
+      form.testo.focus();
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const d = valori(form);
+        if (!d.testo) { form.testo.focus(); return; }
+        if (voce) { store.update('voci', voce.id, { testo: d.testo, lista: d.lista }); closeSheet(); return; }
+        store.add('voci', { testo: d.testo, lista: d.lista, fatto: false });
+        form.testo.value = '';
+        form.testo.focus();
+        toast('Aggiunto');
+      });
+    },
+  });
+}
+
+/* ───────── impostazioni e aggiunta rapida ───────── */
+function openSettings() {
+  const u = store.uid();
+  openSheet({
+    title: 'Impostazioni',
+    sub: state.mode === 'demo' ? 'Modalità dimostrativa: le modifiche non vengono salvate.' : state.user?.email || '',
+    body: `
+      <form class="form" id="setForm">
+        ${field('Il tuo nome', inp('nome', nomeDi(u), 'placeholder="Come ti chiami?" autocapitalize="words"'))}
+        ${field('Insieme dal', inp('inizio', state.coppia?.inizio, 'type="date"'))}
+        ${submitBtn('Salva')}
+        ${state.mode === 'firebase' ? '<button class="btn-danger" type="button" data-action="logout">Esci</button>' : ''}
+      </form>`,
+    onMount(el) {
+      const form = el.querySelector('#setForm');
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const d = valori(form);
+        store.set('config', 'membri', { [u]: { nome: d.nome || '' } });
+        store.set('config', 'coppia', { inizio: d.inizio || '' });
+        closeSheet();
+      });
+    },
+  });
+}
+
+function openQuickAdd() {
+  const ultimo = viaggiOrdinati()[0];
+  const voci = [
+    ...(ultimo ? [['quick-trip-memory', ico.viaggio, `Un ricordo in ${ultimo.citta}`]] : []),
+    ['trip-new', ico.giornata, 'Un nuovo viaggio'],
+    ['storia-new', ico.storia, 'Un momento della nostra storia'],
+    ['voce-new', ico.insieme, 'Un’idea da fare insieme'],
+  ];
+  openSheet({
+    title: 'Aggiungi un ricordo',
+    body: `<div class="menu">${voci.map(([a, i, t]) => `<button type="button" class="menu-item" data-action="${a}">${i}<span>${esc(t)}</span></button>`).join('')}</div>`,
+  });
+}
+
+/* ───────── foto a schermo intero ───────── */
+let lbList = [];
+let lbIdx = 0;
+function openLightbox(list, i) {
+  lbList = list;
+  lbIdx = i;
+  lb.hidden = false;
+  showLb();
+  lb.getBoundingClientRect();
+  lb.classList.add('open');
+  document.body.classList.add('no-scroll');
+}
+function showLb() {
+  lbImg.src = lbList[lbIdx];
+  lbCount.textContent = lbList.length > 1 ? `${lbIdx + 1} / ${lbList.length}` : '';
+  [lbIdx - 1, lbIdx + 1].forEach((k) => { if (lbList[k]) new Image().src = lbList[k]; });
+}
+function stepLb(d) {
+  const k = lbIdx + d;
+  if (k < 0 || k >= lbList.length) return;
+  lbIdx = k;
+  lbImg.animate([{ opacity: 0.2, transform: `translateX(${d * 30}px)` }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'ease-out' });
+  showLb();
+}
+function closeLightbox() {
+  if (lb.hidden) return;
+  lb.classList.remove('open');
+  document.body.classList.remove('no-scroll');
+  setTimeout(() => { if (!lb.classList.contains('open')) { lb.hidden = true; lbImg.removeAttribute('src'); } }, 250);
+}
+let lbTouch = null;
+lb.addEventListener('touchstart', (e) => { lbTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }, { passive: true });
+lb.addEventListener('touchend', (e) => {
+  if (!lbTouch) return;
+  const dx = e.changedTouches[0].clientX - lbTouch.x;
+  const dy = e.changedTouches[0].clientY - lbTouch.y;
+  lbTouch = null;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { stepLb(dx < 0 ? 1 : -1); lb.dataset.swiped = '1'; }
+  else if (dy > 90) { closeLightbox(); lb.dataset.swiped = '1'; }
+});
+lb.addEventListener('click', (e) => {
+  if (lb.dataset.swiped) { delete lb.dataset.swiped; return; }
+  if (e.target.closest('.lb-prev')) { stepLb(-1); return; }
+  if (e.target.closest('.lb-next')) { stepLb(1); return; }
+  closeLightbox();
+});
+addEventListener('keydown', (e) => {
+  if (!lb.hidden) {
+    if (e.key === 'ArrowRight') stepLb(1);
+    if (e.key === 'ArrowLeft') stepLb(-1);
+    if (e.key === 'Escape') closeLightbox();
+    return;
+  }
+  if (e.key === 'Escape') closeSheet();
+});
+
+/* ───────── messaggi ───────── */
+let toastTimer;
+function toast(msg, { sticky = false } = {}) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  if (!sticky) toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+
+store.onError((e) => {
+  console.error(e);
+  toast(e?.code === 'permission-denied' ? 'Non hai il permesso di farlo' : 'Qualcosa non ha funzionato, riprova');
+});
+
+/* ───────── tocchi ───────── */
+const rerender = () => { const y = scrollY; render(); scrollTo(0, y); };
+const azioni = {
+  'toggle-edit': () => { ui.edit = !ui.edit; rerender(); },
+  settings: openSettings,
+  logout: () => { closeSheet(); store.signOut(); },
+  'quick-add': openQuickAdd,
+  'quick-trip-memory': () => { const v = viaggiOrdinati()[0]; if (v) openAddChooser(v); },
+  'trip-new': () => openTripEditor(),
+  'trip-edit': (el) => openTripEditor(trovaViaggio(el.dataset.id)),
+  'day-new': (el) => openDayEditor(trovaViaggio(el.dataset.id)),
+  'day-edit': (el) => { const v = trovaViaggio(el.dataset.trip); openDayEditor(v, (v.giorni || []).find((d) => d.id === el.dataset.id)); },
+  'day-del': (el) => eliminaGiornata(trovaViaggio(el.dataset.trip), el.dataset.id),
+  'add-block': (el) => openAddChooser(trovaViaggio(el.dataset.id), el.dataset.day),
+  'blk-edit': (el) => { const b = state.blocchi.find((x) => x.id === el.dataset.id); if (b) openBlockEditor(trovaViaggio(b.viaggio), b.tipo, { block: b }); },
+  'blk-del': (el) => {
+    const b = state.blocchi.find((x) => x.id === el.dataset.id);
+    if (!b || !confirm('Eliminare questo ricordo?')) return;
+    (b.foto || []).forEach(eliminaFoto);
+    store.remove('blocchi', b.id);
+  },
+  'blk-move': (el) => muoviBlocco(el.dataset.id, Number(el.dataset.dir)),
+  'roll-add': (el) => { const v = trovaViaggio(el.dataset.id); pickFiles(true).then((files) => caricaRullino(v, files)); },
+  'roll-all': (el) => { ui.rollAll[el.dataset.id] = true; rerender(); },
+  'roll-del': (el) => {
+    const r = state.rullino.find((x) => x.id === el.dataset.id);
+    if (!r || !confirm('Eliminare questa foto dal rullino?')) return;
+    eliminaFoto(r.foto);
+    store.remove('rullino', r.id);
+  },
+  'storia-new': () => openStoriaEditor(),
+  'storia-edit': (el) => openStoriaEditor(state.storia.find((s) => s.id === el.dataset.id)),
+  'storia-del': (el) => {
+    const s = state.storia.find((x) => x.id === el.dataset.id);
+    if (!s || !confirm(`Eliminare "${s.titolo}"?`)) return;
+    eliminaFoto(s.foto);
+    store.remove('storia', s.id);
+  },
+  'voce-new': (el) => openVoceEditor({ lista: el.dataset.lista || 'dove' }),
+  'voce-del': (el) => store.remove('voci', el.dataset.id),
+  todo: (el) => {
+    const voce = state.voci.find((x) => x.id === el.dataset.id);
+    if (!voce) return;
+    if (ui.edit) { openVoceEditor({ voce }); return; }
+    const fatto = !voce.fatto;
+    el.classList.toggle('done', fatto);
+    el.classList.add('anim');
+    el.setAttribute('aria-pressed', fatto);
+    ui.holdUntil = Date.now() + 450; // lascia finire l'animazione prima di ridisegnare
+    store.update('voci', voce.id, { fatto });
+  },
+};
+// azioni che dal menu aprono un altro foglio: il foglio resta aperto e cambia contenuto
+const apronoFoglio = new Set(['quick-trip-memory', 'trip-new', 'storia-new', 'voce-new']);
+
+document.addEventListener('click', (e) => {
+  const z = e.target.closest('[data-zoom]');
+  if (z && app.contains(z) && !e.target.closest('[data-action]')) {
+    const all = [...app.querySelectorAll('[data-zoom]')].map((x) => x.dataset.zoom);
+    openLightbox(all, Math.max(0, all.indexOf(z.dataset.zoom)));
+    return;
+  }
+  const act = e.target.closest('[data-action]');
+  if (act && azioni[act.dataset.action]) {
+    e.preventDefault();
+    if (sheet.contains(act) && !act.closest('form') && !apronoFoglio.has(act.dataset.action)) closeSheet();
+    azioni[act.dataset.action](act);
     return;
   }
   const link = e.target.closest('a[href^="#"]');
   if (!link) return;
   e.preventDefault();
-  if (link.hasAttribute('data-back')) return goBack(link.getAttribute('href'));
+  closeSheet();
+  if (link.hasAttribute('data-back')) { goBack(link.getAttribute('href')); return; }
   go(link.getAttribute('href'), link.closest('.tabbar') ? 'tab' : 'forward');
 });
 
-backdrop.addEventListener('click', closeSheet);
-addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
-
-function openSheet() {
-  const accent = document.body.style.getPropertyValue('--sheet-accent');
-  sheet.style.setProperty('--accent', accent || '');
-  sheet.hidden = backdrop.hidden = false;
-  requestAnimationFrame(() => requestAnimationFrame(() => { sheet.classList.add('open'); backdrop.classList.add('open'); }));
-}
-function closeSheet() {
-  if (sheet.hidden) return;
-  sheet.classList.remove('open'); backdrop.classList.remove('open');
-  setTimeout(() => { sheet.hidden = backdrop.hidden = true; }, 450);
-}
-
-// Il foglio si chiude anche trascinandolo verso il basso
-let sheetY = null;
-sheet.addEventListener('touchstart', (e) => { sheetY = e.touches[0].clientY; sheet.style.transition = 'none'; }, { passive: true });
-sheet.addEventListener('touchmove', (e) => {
-  if (sheetY === null) return;
-  const dy = Math.max(0, e.touches[0].clientY - sheetY);
-  sheet.style.transform = `translateY(${dy}px)`;
-}, { passive: true });
-sheet.addEventListener('touchend', (e) => {
-  const dy = e.changedTouches[0].clientY - sheetY;
-  sheetY = null; sheet.style.transition = ''; sheet.style.transform = '';
-  if (dy > 90) closeSheet();
-});
-
-let toastTimer;
-function toast(msg) {
-  toastEl.textContent = msg;
-  toastEl.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
-}
-
-// Swipe dal bordo sinistro per tornare indietro, quando l'app è installata sulla Home
-// (in Safari normale c'è già quello del browser).
+// Swipe dal bordo sinistro per tornare indietro quando l'app è sulla schermata Home
 if (standalone) {
   let sx = null, dx = 0;
   addEventListener('touchstart', (e) => {
-    if (parse().view !== 'viaggio') return;
+    if (parse().view !== 'viaggio' || !sheet.hidden || !lb.hidden) return;
     const t = e.touches[0];
     if (t.clientX < 24) { sx = t.clientX; dx = 0; app.style.transition = 'none'; }
   }, { passive: true });
@@ -373,4 +1271,10 @@ if (standalone) {
   });
 }
 
+/* ───────── avvio ───────── */
+store.onChange(scheduleRender);
 render();
+store.init().then(render).catch((e) => {
+  console.error(e);
+  app.innerHTML = `<section class="login"><div class="login-inner"><h1 class="brand">${brand}</h1><p class="login-sub">Non riesco a collegarmi. Controlla la connessione e riapri l’app.</p></div></section>`;
+});

@@ -1,0 +1,15 @@
+rules_version = '2';
+// Foto di My&Vi: solo i due account possono vederle e caricarle; solo immagini, massimo 15 MB.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function membro() {
+      return request.auth != null && request.auth.uid in ['UID_VITTORIO', 'UID_LEI'];
+    }
+    match /{percorso=**} {
+      allow read, delete: if membro();
+      allow create, update: if membro()
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+  }
+}
