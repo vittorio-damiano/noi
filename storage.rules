@@ -2,8 +2,9 @@ rules_version = '2';
 // Foto di My&Vi: solo i due account possono vederle e caricarle; solo immagini, massimo 15 MB.
 service firebase.storage {
   match /b/{bucket}/o {
+    // nBQbdWlMCwMGQXOEJxIWxJE39KB3 = Vittorio, 6W7o53zpB8c0rRsdYDyiv8W01Y02 = lei
     function membro() {
-      return request.auth != null && request.auth.uid in ['UID_VITTORIO', 'UID_LEI'];
+      return request.auth != null && request.auth.uid in ['6W7o53zpB8c0rRsdYDyiv8W01Y02', 'nBQbdWlMCwMGQXOEJxIWxJE39KB3'];
     }
     match /{percorso=**} {
       allow read, delete: if membro();
