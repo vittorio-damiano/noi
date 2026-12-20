@@ -54,7 +54,14 @@ async function firebaseAdapter() {
     ['app', 'auth', 'firestore', 'storage'].map((m) => import(`${SDK}firebase-${m}.js`)),
   );
   const app = initializeApp(firebaseConfig);
-  const auth = A.getAuth(app);
+  // L'accesso resta salvato sul telefono: prima nel database del browser, se no nella memoria locale.
+  // (Senza il sistema dei popup di Google, che qui non serve e su iPhone può creare problemi.)
+  let auth;
+  try {
+    auth = A.initializeAuth(app, { persistence: [A.indexedDBLocalPersistence, A.browserLocalPersistence] });
+  } catch {
+    auth = A.getAuth(app);
+  }
   auth.languageCode = 'it';
   let db;
   try {
