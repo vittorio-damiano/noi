@@ -102,6 +102,7 @@ export async function creaCopia(state, onProgress) {
     rullino: state.rullino,
     storia: state.storia,
     voci: state.voci,
+    liste: state.liste,
   });
 
   // tutte le foto, ognuna una volta sola
@@ -247,7 +248,7 @@ for (const v of viaggi) {
 h += '</section><section class="sez" id="storia"><h2>La nostra storia</h2><ol class="tl">';
 for (const s of [...(d.storia || [])].sort((a, b) => (a.data || '').localeCompare(b.data || ''))) h += '<li><div class="k">' + e(s.soloMese ? dt(s.data, { month:'long', year:'numeric' }) : dt(s.data)) + '</div><h3 style="margin:2px 0 6px;font-size:24px">' + e(s.titolo) + '</h3>' + (s.testo ? '<p>' + e(s.testo) + '</p>' : '') + img(s.foto, s.titolo) + '</li>';
 h += '</ol></section><section class="sez" id="insieme"><h2>Insieme</h2>';
-const LISTE = { dove: 'Dove andare', cucinare: 'Cosa cucinare', fare: 'Da fare insieme' };
+const LISTE = (d.liste && d.liste.length) ? Object.fromEntries([...d.liste].sort((a, b) => (a.ordine ?? 0) - (b.ordine ?? 0)).map((l) => [l.id, l.titolo])) : { dove: 'Dove andare', cucinare: 'Cosa cucinare', fare: 'Da fare insieme' };
 for (const [id, t] of Object.entries(LISTE)) { const v = (d.voci || []).filter((x) => x.lista === id); h += '<div class="list"><h3>' + t + '</h3><ul>' + (v.map((x) => '<li class="' + (x.fatto ? 'done' : '') + '">' + e(x.testo) + '</li>').join('') || '<li class="note">Vuota</li>') + '</ul></div>'; }
 h += '</section>';
 document.getElementById('m').innerHTML = h;

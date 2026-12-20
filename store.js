@@ -4,7 +4,7 @@
 import { firebaseConfig } from './firebase-config.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/13.5.1/';
-export const COLLEZIONI = ['viaggi', 'blocchi', 'rullino', 'storia', 'voci'];
+export const COLLEZIONI = ['viaggi', 'blocchi', 'rullino', 'storia', 'voci', 'liste'];
 
 export const state = {
   mode: firebaseConfig ? 'firebase' : 'demo',
@@ -12,7 +12,7 @@ export const state = {
   user: null,
   ready: false,
   denied: false,
-  viaggi: [], blocchi: [], rullino: [], storia: [], voci: [],
+  viaggi: [], blocchi: [], rullino: [], storia: [], voci: [], liste: [],
   coppia: {},
   membri: {},
 };

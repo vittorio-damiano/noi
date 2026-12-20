@@ -23,11 +23,14 @@ let depth = 0;
 
 history.scrollRestoration = 'manual';
 
-const LISTE = [
-  { id: 'dove', titolo: 'Dove andare', colore: 'rosa' },
-  { id: 'cucinare', titolo: 'Cosa cucinare', colore: 'tiffany' },
-  { id: 'fare', titolo: 'Da fare insieme', colore: 'giallo' },
+// Liste di Insieme: le tre di partenza finché non se ne crea o modifica una; da lì in poi stanno nel database
+const LISTE_BASE = [
+  { id: 'dove', titolo: 'Dove andare', colore: 'rosa', ordine: 0 },
+  { id: 'cucinare', titolo: 'Cosa cucinare', colore: 'tiffany', ordine: 1 },
+  { id: 'fare', titolo: 'Da fare insieme', colore: 'giallo', ordine: 2 },
 ];
+const COLORI_LISTE = ['rosa', 'tiffany', 'giallo', 'lilla', 'pesca', 'cielo'];
+const SUGGERIMENTI_LISTE = ['Film da vedere', 'Giochi da fare', 'Libri da leggere', 'Ristoranti da provare', 'Serie da guardare', 'Regali da farci'];
 const COLORI = ['#b4523a', '#c8643b', '#c25a7c', '#8e3b46', '#7a5fb0', '#3d5a9e', '#2f6f8f', '#2a8579', '#8a7a3c', '#5b5b5b'];
 
 /* ───────── utilità ───────── */
@@ -85,6 +88,7 @@ const ico = {
   storia: svg('<path d="M6 3.5v17M6 6.5h11l-2.2 3.2L17 13H6"/>'),
   insieme: svg('<path d="m4 7 2 2 3.5-3.5M4 15.5l2 2 3.5-3.5M12.5 7.5H20M12.5 16H20"/>'),
   download: svg('<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>'),
+  persona: svg('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4.1-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/>'),
 };
 const TIPI = {
   foto: { nome: 'Foto', nuovo: 'Nuove foto' },
@@ -115,6 +119,13 @@ const trovaViaggio = (id) => state.viaggi.find((v) => v.id === id);
 const numeroGiorno = (v, d, i) => (v.dal && d.data ? giorniTra(v.dal, d.data) + 1 : i + 1);
 const prossimoOrdine = (id) => Math.max(0, ...blocchiDi(id).map((b) => b.ordine ?? 0)) + 1;
 const nomeDi = (u) => state.membri?.[u]?.nome;
+const listeAttuali = () => (state.liste?.length
+  ? [...state.liste].sort((a, b) => (a.ordine ?? 0) - (b.ordine ?? 0) || ms(a.creato) - ms(b.creato))
+  : LISTE_BASE);
+// la prima volta che si toccano le liste, quelle di partenza vengono salvate davvero
+const semiListe = () => (state.liste?.length ? [] : LISTE_BASE.map((l) => ({
+  op: 'set', col: 'liste', id: l.id, data: { titolo: l.titolo, colore: l.colore, ordine: l.ordine, creato: store.stamp(), autore: store.uid() },
+})));
 
 /* ───────── percorsi e rendering ───────── */
 function parse(hash = location.hash) {
@@ -339,7 +350,7 @@ function viewHome() {
           <p class="kicker">${esc(cap(oggi.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })))}</p>
           <h1 class="display brand">${brand}</h1>
         </div>
-        <button class="icon-btn" data-action="settings" aria-label="Impostazioni">${ico.gear}</button>
+        <button class="avatar-btn" data-action="settings" aria-label="Il tuo profilo e le impostazioni">${nome ? esc(nome.trim().charAt(0).toUpperCase()) : ico.persona}</button>
       </header>
       ${state.mode === 'demo' ? '<span class="demo-note">Modalità dimostrativa · contenuti inventati</span>' : `<p class="hello">${nome ? `Ciao ${esc(nome)}` : ''}</p>`}
 
@@ -554,8 +565,11 @@ function viewStoria() {
 
 /* ───────── Insieme ───────── */
 function viewInsieme() {
-  const fatte = state.voci.filter((x) => x.fatto).length;
-  const totale = state.voci.length;
+  const liste = listeAttuali();
+  const ids = new Set(liste.map((l) => l.id));
+  const tutte = state.voci.filter((x) => ids.has(x.lista));
+  const fatte = tutte.filter((x) => x.fatto).length;
+  const totale = tutte.length;
   const e = ui.edit;
   return `
     <section class="page">
@@ -564,19 +578,22 @@ function viewInsieme() {
           <p class="kicker">Da vivere insieme</p>
           <h1 class="display">Insieme</h1>
         </div>
-        ${totale ? `<button class="pill-btn" data-action="toggle-edit">${e ? 'Fine' : 'Modifica'}</button>` : ''}
+        <button class="pill-btn" data-action="toggle-edit">${e ? 'Fine' : 'Modifica'}</button>
       </header>
       ${totale ? `<div class="together-summary">
         <span class="ring" style="--p:${(fatte / totale) * 100}"></span>
         <p><b>${fatte} di ${totale} fatte</b>Posti, piatti e idee da vivere insieme</p>
       </div>` : '<p class="page-sub">Posti dove andare, piatti da provare, cose da fare: scrivetele qui e spuntatele insieme.</p>'}
       <div class="lists">
-        ${LISTE.map((l) => {
+        ${liste.map((l) => {
           const voci = vociDi(l.id);
           const f = voci.filter((x) => x.fatto).length;
+          const dl = `data-id="${esc(l.id)}"`;
           return `
-          <div class="todo-group tint-${l.colore}">
-            <div class="group-head"><h2>${esc(l.titolo)}</h2>${voci.length ? `<small>${f} di ${voci.length}</small>` : ''}</div>
+          <div class="todo-group tint-${esc(COLORI_LISTE.includes(l.colore) ? l.colore : 'rosa')}">
+            <div class="group-head"><h2>${esc(l.titolo)}</h2>${e
+              ? tools([['lista-edit', ico.pencil, 'Rinomina lista', dl], ['lista-del', ico.trash, 'Elimina lista', dl]])
+              : voci.length ? `<small>${f} di ${voci.length}</small>` : ''}</div>
             ${voci.length ? `<div class="bar"><i style="--w:${(f / voci.length) * 100}%"></i></div>` : ''}
             ${voci.map((x) => `
               <div class="todo-row">
@@ -585,10 +602,11 @@ function viewInsieme() {
                 </button>
                 ${e ? `<button class="todo-del" data-action="voce-del" data-id="${esc(x.id)}" aria-label="Elimina">${ico.x}</button>` : ''}
               </div>`).join('')}
-            <button class="todo add" data-action="voce-new" data-lista="${l.id}"><span class="check">${ico.plus}</span><span>Aggiungi</span></button>
+            <button class="todo add" data-action="voce-new" data-lista="${esc(l.id)}"><span class="check">${ico.plus}</span><span>Aggiungi</span></button>
           </div>`;
         }).join('')}
       </div>
+      ${plusRow('Nuova lista', 'lista-new', 'style="margin-top:18px"')}
     </section>`;
 }
 
@@ -1128,13 +1146,13 @@ function openStoriaEditor(s = null) {
 function openVoceEditor({ voce = null, lista = 'dove' } = {}) {
   const corrente = voce?.lista || lista;
   openSheet({
-    title: voce ? 'Modifica' : LISTE.find((l) => l.id === corrente)?.titolo || 'Insieme',
+    title: voce ? 'Modifica' : listeAttuali().find((l) => l.id === corrente)?.titolo || 'Insieme',
     form: { id: 'voceForm', label: voce ? 'Salva' : 'Aggiungi' },
     body: `
       <form class="form" id="voceForm" novalidate>
         ${field('Cosa', inp('testo', voce?.testo, 'required placeholder="Vedere l’aurora in Norvegia" autocomplete="off"'))}
         <div class="field"><span>In quale lista</span><div class="chips">
-          ${LISTE.map((l) => `<label class="chip"><input type="radio" name="lista" value="${l.id}" ${l.id === corrente ? 'checked' : ''}><span>${esc(l.titolo)}</span></label>`).join('')}
+          ${listeAttuali().map((l) => `<label class="chip"><input type="radio" name="lista" value="${esc(l.id)}" ${l.id === corrente ? 'checked' : ''}><span>${esc(l.titolo)}</span></label>`).join('')}
         </div></div>
       </form>`,
     onMount(el) {
@@ -1150,6 +1168,60 @@ function openVoceEditor({ voce = null, lista = 'dove' } = {}) {
       });
     },
   });
+}
+
+/* ───────── Insieme: le liste ───────── */
+function openListaEditor(lista = null) {
+  const scelto = lista?.colore || COLORI_LISTE[listeAttuali().length % COLORI_LISTE.length];
+  openSheet({
+    title: lista ? 'Lista' : 'Nuova lista',
+    form: { id: 'listaForm', label: lista ? 'Salva' : 'Crea' },
+    body: `
+      <form class="form" id="listaForm" novalidate>
+        ${field('Nome', inp('titolo', lista?.titolo, 'required placeholder="Film da vedere" autocomplete="off" autocapitalize="sentences"'))}
+        ${lista ? '' : `<div class="field"><span>Qualche idea</span><div class="chips">
+          ${SUGGERIMENTI_LISTE.map((t) => `<button type="button" class="chip-sugg" data-sugg="${esc(t)}">${esc(t)}</button>`).join('')}
+        </div></div>`}
+        <div class="field"><span>Colore</span>
+          <div class="swatches">
+            ${COLORI_LISTE.map((c) => `<label class="swatch tint-${c}" style="--c:var(--tint)"><input type="radio" name="colore" value="${c}" ${c === scelto ? 'checked' : ''}><span></span></label>`).join('')}
+          </div>
+        </div>
+      </form>`,
+    onMount(el) {
+      const form = el.querySelector('#listaForm');
+      el.querySelectorAll('[data-sugg]').forEach((b) => b.addEventListener('click', () => {
+        form.titolo.value = b.dataset.sugg;
+      }));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const d = valori(form);
+        if (!d.titolo) { form.titolo.focus(); return; }
+        const dati = { titolo: d.titolo, colore: d.colore || scelto };
+        const semi = semiListe();
+        if (lista) {
+          store.batch([...semi, { op: 'set', col: 'liste', id: lista.id, data: dati, merge: true }]);
+        } else {
+          const ordine = Math.max(-1, ...listeAttuali().map((l) => l.ordine ?? 0)) + 1;
+          store.batch([...semi, { op: 'set', col: 'liste', id: store.newId(), data: { ...dati, ordine, creato: store.stamp(), autore: store.uid() } }]);
+        }
+        closeSheet();
+      });
+    },
+  });
+}
+
+function eliminaLista(id) {
+  const lista = listeAttuali().find((l) => l.id === id);
+  if (!lista) return;
+  const voci = vociDi(id);
+  const msg = voci.length ? `Eliminare la lista "${lista.titolo}" e le sue ${voci.length} voci?` : `Eliminare la lista "${lista.titolo}"?`;
+  if (!confirm(msg)) return;
+  store.batch([
+    ...semiListe(),
+    ...voci.map((v) => ({ op: 'delete', col: 'voci', id: v.id })),
+    { op: 'delete', col: 'liste', id },
+  ]);
 }
 
 /* ───────── impostazioni e aggiunta rapida ───────── */
@@ -1362,6 +1434,9 @@ const azioni = {
   },
   'voce-new': (el) => openVoceEditor({ lista: el.dataset.lista || 'dove' }),
   'voce-del': (el) => store.remove('voci', el.dataset.id),
+  'lista-new': () => openListaEditor(),
+  'lista-edit': (el) => openListaEditor(listeAttuali().find((l) => l.id === el.dataset.id)),
+  'lista-del': (el) => eliminaLista(el.dataset.id),
   todo: (el) => {
     const voce = state.voci.find((x) => x.id === el.dataset.id);
     if (!voce) return;

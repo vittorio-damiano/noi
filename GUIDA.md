@@ -100,7 +100,8 @@ Firestore, collezioni:
 - `blocchi`: i ricordi dentro un viaggio (`viaggio`, `giorno`, `tipo`: testo, foto, luogo, frase, biglietto o link, `ordine`);
 - `rullino`: foto sciolte di un viaggio;
 - `storia`: momenti della cronologia;
-- `voci`: le liste di Insieme (`lista`: dove, cucinare o fare);
+- `liste`: le liste di Insieme (nome, colore, ordine); finché non se ne crea una, l'app usa le tre di partenza (dove, cucinare, fare);
+- `voci`: le cose dentro le liste (`lista` = id della lista, `fatto`);
 - `config/coppia`: data di inizio; `config/membri`: nome di ciascuno e data dell'ultima copia.
 
 Storage: le foto stanno in `viaggi/…`, `rullino/…` e `storia/…`, in due versioni: grande (2048 px) e piccola (`_s`, 640 px).
