@@ -143,7 +143,9 @@ function render() {
   });
   const trip = app.querySelector('.trip');
   document.body.style.setProperty('--sheet-accent', trip ? trip.style.getPropertyValue('--accent') : '');
-  themeMeta.content = getComputedStyle(document.body).getPropertyValue('--bg').trim();
+  const bg = getComputedStyle(document.body).getPropertyValue('--bg').trim();
+  themeMeta.content = bg;
+  document.documentElement.style.backgroundColor = bg; // anche lo spazio quando si tira la pagina oltre il bordo
   document.title = r.view === 'viaggio' ? `${trovaViaggio(r.id)?.citta ?? 'Viaggio'} · ${APP}` : APP;
   if (r.view === 'login') bindLogin();
 }
@@ -595,17 +597,19 @@ function viewInsieme() {
 // - "menu": piccolo, dal basso (scelte rapide, senza tastiera);
 // - "pagina": come le schede delle app iPhone, con Annulla · titolo · Salva in alto, per i moduli.
 let scrollLock = null;
+// Blocca lo scorrimento della pagina sotto il foglio senza spostarla
+// (spostarla, su iPhone, solleva tutto ciò che è attaccato al fondo dello schermo).
 function bloccaPagina() {
   if (scrollLock !== null) return;
   scrollLock = scrollY;
-  Object.assign(document.body.style, { position: 'fixed', top: `-${scrollLock}px`, left: '0', right: '0' });
+  document.documentElement.classList.add('locked');
 }
 function sbloccaPagina(ripristina = true) {
   if (scrollLock === null) return;
   const y = scrollLock;
   scrollLock = null;
-  Object.assign(document.body.style, { position: '', top: '', left: '', right: '' });
-  if (ripristina) scrollTo(0, y);
+  document.documentElement.classList.remove('locked');
+  if (ripristina && Math.abs(scrollY - y) > 2) scrollTo(0, y);
 }
 
 function openSheet({ title, sub = '', body, onMount, form = null }) {
@@ -1126,7 +1130,6 @@ function openVoceEditor({ voce = null, lista = 'dove' } = {}) {
   openSheet({
     title: voce ? 'Modifica' : LISTE.find((l) => l.id === corrente)?.titolo || 'Insieme',
     form: { id: 'voceForm', label: voce ? 'Salva' : 'Aggiungi' },
-    sub: voce ? '' : 'Puoi aggiungerne quante vuoi, una dopo l’altra.',
     body: `
       <form class="form" id="voceForm" novalidate>
         ${field('Cosa', inp('testo', voce?.testo, 'required placeholder="Vedere l’aurora in Norvegia" autocomplete="off"'))}
@@ -1141,11 +1144,9 @@ function openVoceEditor({ voce = null, lista = 'dove' } = {}) {
         e.preventDefault();
         const d = valori(form);
         if (!d.testo) { form.testo.focus({ preventScroll: true }); return; }
-        if (voce) { store.update('voci', voce.id, { testo: d.testo, lista: d.lista }); closeSheet(); return; }
-        store.add('voci', { testo: d.testo, lista: d.lista, fatto: false });
-        form.testo.value = '';
-        form.testo.focus({ preventScroll: true });
-        toast('Aggiunto');
+        if (voce) store.update('voci', voce.id, { testo: d.testo, lista: d.lista });
+        else store.add('voci', { testo: d.testo, lista: d.lista, fatto: false });
+        closeSheet();
       });
     },
   });
@@ -1247,6 +1248,8 @@ function openLightbox(list, i) {
   lb.getBoundingClientRect();
   lb.classList.add('open');
   document.body.classList.add('no-scroll');
+  themeMeta.content = '#000000';
+  document.documentElement.style.backgroundColor = '#000';
 }
 function showLb() {
   lbImg.src = lbList[lbIdx];
@@ -1264,19 +1267,31 @@ function closeLightbox() {
   if (lb.hidden) return;
   lb.classList.remove('open');
   document.body.classList.remove('no-scroll');
+  themeMeta.content = getComputedStyle(document.body).getPropertyValue('--bg').trim();
+  document.documentElement.style.backgroundColor = themeMeta.content;
   setTimeout(() => { if (!lb.classList.contains('open')) { lb.hidden = true; lbImg.removeAttribute('src'); } }, 250);
 }
 let lbTouch = null;
-lb.addEventListener('touchstart', (e) => { lbTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }, { passive: true });
+lb.addEventListener('touchstart', (e) => { lbTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY }; delete lb.dataset.swiped; }, { passive: true });
+const segnaSwipe = () => { lb.dataset.swiped = '1'; setTimeout(() => delete lb.dataset.swiped, 400); };
 lb.addEventListener('touchend', (e) => {
   if (!lbTouch) return;
   const dx = e.changedTouches[0].clientX - lbTouch.x;
   const dy = e.changedTouches[0].clientY - lbTouch.y;
   lbTouch = null;
-  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { stepLb(dx < 0 ? 1 : -1); lb.dataset.swiped = '1'; }
-  else if (dy > 90) { closeLightbox(); lb.dataset.swiped = '1'; }
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { stepLb(dx < 0 ? 1 : -1); segnaSwipe(); return; }
+  if (dy > 90) { closeLightbox(); segnaSwipe(); return; }
+  // tocco breve: lo gestiamo qui, senza aspettare il "click" (su iPhone a volte non arriva)
+  if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+    e.preventDefault();
+    segnaSwipe();
+    if (e.target.closest('.lb-prev')) stepLb(-1);
+    else if (e.target.closest('.lb-next')) stepLb(1);
+    else closeLightbox();
+  }
 });
 lb.addEventListener('click', (e) => {
+  if (e.target.closest('.lb-close')) { closeLightbox(); return; } // la X chiude sempre
   if (lb.dataset.swiped) { delete lb.dataset.swiped; return; }
   if (e.target.closest('.lb-prev')) { stepLb(-1); return; }
   if (e.target.closest('.lb-next')) { stepLb(1); return; }
@@ -1383,6 +1398,30 @@ document.addEventListener('click', (e) => {
   if (link.hasAttribute('data-back')) { goBack(link.getAttribute('href')); return; }
   go(link.getAttribute('href'), link.closest('.tabbar') ? 'tab' : 'forward');
 });
+
+// Tocchi affidabili su iPhone: Safari a volte non trasforma un tocco in "click"
+// (per esempio se nello stesso istante una foto finisce di caricarsi). Per pulsanti, link e foto
+// riconosciamo noi il tocco breve e lo eseguiamo subito.
+let tocco = null;
+document.addEventListener('touchstart', (e) => {
+  if (e.touches.length !== 1) { tocco = null; return; }
+  const t = e.touches[0];
+  tocco = { x: t.clientX, y: t.clientY, quando: Date.now() };
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  if (!tocco) return;
+  const t = e.touches[0];
+  if (Math.hypot(t.clientX - tocco.x, t.clientY - tocco.y) > 10) tocco = null;
+}, { passive: true });
+document.addEventListener('touchend', (e) => {
+  const t = tocco;
+  tocco = null;
+  if (!t || Date.now() - t.quando > 700) return;
+  const el = e.target.closest('button, a[href], [data-zoom], [data-action]');
+  if (!el || el.closest('label, .lightbox') || el.target === '_blank') return; // file, visore e link esterni: li lascia a iPhone
+  e.preventDefault();
+  el.click();
+}, { passive: false });
 
 // Swipe dal bordo sinistro per tornare indietro quando l'app è sulla schermata Home
 if (standalone) {
