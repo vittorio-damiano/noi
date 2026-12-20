@@ -180,7 +180,8 @@ function transition(dir, update) {
 function go(hash, dir = 'forward') {
   const current = location.hash || '#/';
   if (hash === current) { scrollTo({ top: 0, behavior: 'smooth' }); return; }
-  scrollMemo.set(current, scrollY);
+  scrollMemo.set(current, scrollLock ?? scrollY);
+  sbloccaPagina(false);
   history.pushState(null, '', hash);
   depth++;
   ui.edit = false;
@@ -188,6 +189,7 @@ function go(hash, dir = 'forward') {
 }
 
 function replace(hash) {
+  sbloccaPagina(false);
   history.replaceState(null, '', hash);
   ui.edit = false;
   transition('back', () => { render(); scrollTo(0, scrollMemo.get(hash) || 0); });
@@ -202,6 +204,8 @@ addEventListener('popstate', () => {
   depth = Math.max(0, depth - 1);
   ui.edit = false;
   closeLightbox();
+  sbloccaPagina(false);
+  closeSheet();
   const target = location.hash || '#/';
   transition('back', () => { render(); scrollTo(0, scrollMemo.get(target) || 0); });
 });
@@ -587,9 +591,38 @@ function viewInsieme() {
 }
 
 /* ───────── foglio in basso (moduli) ───────── */
-function openSheet({ title, sub = '', body, onMount }) {
+// Due tipi di foglio:
+// - "menu": piccolo, dal basso (scelte rapide, senza tastiera);
+// - "pagina": come le schede delle app iPhone, con Annulla · titolo · Salva in alto, per i moduli.
+let scrollLock = null;
+function bloccaPagina() {
+  if (scrollLock !== null) return;
+  scrollLock = scrollY;
+  Object.assign(document.body.style, { position: 'fixed', top: `-${scrollLock}px`, left: '0', right: '0' });
+}
+function sbloccaPagina(ripristina = true) {
+  if (scrollLock === null) return;
+  const y = scrollLock;
+  scrollLock = null;
+  Object.assign(document.body.style, { position: '', top: '', left: '', right: '' });
+  if (ripristina) scrollTo(0, y);
+}
+
+function openSheet({ title, sub = '', body, onMount, form = null }) {
   const wasOpen = !sheet.hidden && sheet.classList.contains('open');
-  sheet.innerHTML = `<div class="sheet-handle"></div><div class="sheet-scroll"><h3 id="sheetTitle">${esc(title)}</h3>${sub ? `<p class="sheet-sub">${esc(sub)}</p>` : ''}${body}</div>`;
+  const pagina = !!form;
+  sheet.classList.toggle('page', pagina);
+  sheet.innerHTML = pagina
+    ? `<div class="sheet-bar">
+         <button type="button" class="bar-btn" data-sheet-close>Annulla</button>
+         <h3 id="sheetTitle">${esc(title)}</h3>
+         <button type="submit" class="bar-btn strong" form="${form.id}">${esc(form.label)}</button>
+       </div>
+       <p class="sheet-status" hidden></p>
+       <div class="sheet-scroll">${sub ? `<p class="sheet-sub">${esc(sub)}</p>` : ''}${body}</div>`
+    : `<div class="sheet-handle"></div><div class="sheet-scroll"><h3 id="sheetTitle">${esc(title)}</h3>${sub ? `<p class="sheet-sub">${esc(sub)}</p>` : ''}${body}</div>`;
+  bloccaPagina();
+  adattaAlloSchermo();
   const acc = document.body.style.getPropertyValue('--sheet-accent');
   sheet.style.setProperty('--accent', acc || '');
   sheet.classList.toggle('trip-accent', !!acc);
@@ -609,15 +642,21 @@ function closeSheet() {
   sheet.classList.remove('open');
   backdrop.classList.remove('open');
   document.activeElement?.blur?.();
-  setTimeout(() => { if (!sheet.classList.contains('open')) { sheet.hidden = backdrop.hidden = true; sheet.innerHTML = ''; } }, 450);
+  setTimeout(() => {
+    if (sheet.classList.contains('open')) return;
+    sheet.hidden = backdrop.hidden = true;
+    sheet.innerHTML = '';
+    sbloccaPagina();
+  }, 420);
 }
 
 backdrop.addEventListener('click', closeSheet);
+sheet.addEventListener('click', (e) => { if (e.target.closest('[data-sheet-close]')) closeSheet(); });
 
-// il foglio si chiude trascinandolo giù dalla maniglia
+// il foglio si chiude trascinandolo giù dalla maniglia o dalla barra in alto
 let sheetY = null;
 sheet.addEventListener('touchstart', (e) => {
-  if (!e.target.closest('.sheet-handle, #sheetTitle')) return;
+  if (!e.target.closest('.sheet-handle, #sheetTitle, .sheet-bar') || e.target.closest('button')) return;
   sheetY = e.touches[0].clientY;
   sheet.style.transition = 'none';
 }, { passive: true });
@@ -634,13 +673,36 @@ sheet.addEventListener('touchend', (e) => {
   if (dy > 90) closeSheet();
 });
 
-// con la tastiera aperta il foglio resta sopra la tastiera
+// Il foglio "pagina" occupa esattamente lo spazio visibile: con la tastiera aperta si accorcia
+// invece di farsi spingere. Quando la tastiera si chiude, iPhone a volte lascia la pagina spostata
+// (e la barra in basso sollevata): la si rimette a posto.
+function adattaAlloSchermo() {
+  const vv = window.visualViewport;
+  const h = vv ? vv.height : innerHeight;
+  const top = vv ? vv.offsetTop : 0;
+  document.documentElement.style.setProperty('--vv-h', `${h}px`);
+  document.documentElement.style.setProperty('--vv-top', `${top}px`);
+}
 if (window.visualViewport) {
   const vv = window.visualViewport;
-  const fit = () => sheet.style.setProperty('--kb', `${Math.max(0, innerHeight - vv.height - vv.offsetTop)}px`);
+  let tastieraAperta = false;
+  const fit = () => {
+    adattaAlloSchermo();
+    const aperta = vv.height < innerHeight - 120;
+    if (tastieraAperta && !aperta && scrollLock === null) scrollTo(scrollX, scrollY);
+    tastieraAperta = aperta;
+  };
   vv.addEventListener('resize', fit);
   vv.addEventListener('scroll', fit);
 }
+document.addEventListener('focusout', () => {
+  setTimeout(() => {
+    const a = document.activeElement;
+    if (a && a.matches?.('input, textarea')) return;
+    if (scrollLock === null) scrollTo(scrollX, scrollY);
+    adattaAlloSchermo();
+  }, 80);
+});
 
 const field = (label, input, cls = '') => `<label class="field ${cls}"><span>${label}</span>${input}</label>`;
 const inp = (name, value = '', attrs = '') => `<input name="${name}" value="${esc(value)}" ${attrs}>`;
@@ -648,12 +710,20 @@ const area = (name, value = '', attrs = '') => `<textarea name="${name}" ${attrs
 const valori = (form) => Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
 const submitBtn = (label) => `<button class="btn-primary" type="submit">${label}</button>`;
 
+// Mentre si salva: il pulsante si disattiva e sotto la barra compare cosa sta succedendo
 function busy(form, label) {
-  const btn = form.querySelector('[type=submit]');
+  const btn = document.querySelector(`button[form="${form.id}"]`) || form.querySelector('[type=submit]');
+  const status = sheet.querySelector('.sheet-status');
   const orig = btn.textContent;
   btn.disabled = true;
-  btn.textContent = label;
-  return { set: (t) => { btn.textContent = t; }, done: () => { btn.disabled = false; btn.textContent = orig; } };
+  const set = (t) => {
+    if (status) { status.hidden = false; status.textContent = t; } else btn.textContent = t;
+  };
+  set(label);
+  return {
+    set,
+    done: () => { btn.disabled = false; btn.textContent = orig; if (status) status.hidden = true; },
+  };
 }
 
 // scelta foto con anteprime: tiene le foto già salvate e quelle nuove dal telefono
@@ -717,7 +787,8 @@ function openTripEditor(v = null) {
   const t = v || {};
   const scelto = t.accentoManuale ? t.accento : 'auto';
   openSheet({
-    title: isNew ? 'Nuovo viaggio' : 'Dettagli del viaggio',
+    title: isNew ? 'Nuovo viaggio' : 'Viaggio',
+    form: { id: 'tripForm', label: isNew ? 'Crea' : 'Salva' },
     sub: isNew ? 'Basta il nome: il resto potete aggiungerlo quando volete.' : '',
     body: `
       <form class="form" id="tripForm" novalidate>
@@ -735,7 +806,6 @@ function openTripEditor(v = null) {
             ${COLORI.map((c) => `<label class="swatch" style="--c:${c}"><input type="radio" name="accento" value="${c}" ${scelto === c ? 'checked' : ''}><span></span></label>`).join('')}
           </div>
         </div>
-        ${submitBtn(isNew ? 'Crea il viaggio' : 'Salva')}
         ${isNew ? '' : '<button class="btn-danger" type="button" id="tripDelete">Elimina questo viaggio</button>'}
       </form>`,
     onMount(el) {
@@ -806,12 +876,12 @@ function nuovaGiornataDati(v) {
 function openDayEditor(v, d = null) {
   const g = d || nuovaGiornataDati(v);
   openSheet({
-    title: d ? 'Modifica giornata' : 'Nuova giornata',
+    title: d ? 'Giornata' : 'Nuova giornata',
+    form: { id: 'dayForm', label: d ? 'Salva' : 'Aggiungi' },
     body: `
       <form class="form" id="dayForm">
         ${field('Titolo (facoltativo)', inp('titolo', g.titolo, 'placeholder="Arrivo ad Alfama"'))}
         ${field('Data', inp('data', g.data, 'type="date"'))}
-        ${submitBtn(d ? 'Salva' : 'Aggiungi giornata')}
       </form>`,
     onMount(el) {
       const form = el.querySelector('#dayForm');
@@ -911,8 +981,9 @@ function openBlockEditor(v, tipo, { block = null, day, autoPick = false } = {}) 
       return;
   }
   openSheet({
-    title: block ? `Modifica · ${TIPI[tipo].nome}` : TIPI[tipo].nuovo,
-    body: `<form class="form" id="blkForm" novalidate>${campi}${scelteDestinazione(v, corrente)}${submitBtn(block ? 'Salva' : 'Aggiungi')}</form>`,
+    title: block ? TIPI[tipo].nome : TIPI[tipo].nuovo,
+    form: { id: 'blkForm', label: block ? 'Salva' : 'Aggiungi' },
+    body: `<form class="form" id="blkForm" novalidate>${campi}${scelteDestinazione(v, corrente)}</form>`,
     onMount(el) {
       const form = el.querySelector('#blkForm');
       const pk = tipo === 'foto' ? picker(el.querySelector('#blkPicker'), b.foto || []) : null;
@@ -1013,7 +1084,8 @@ async function caricaRullino(v, files) {
 function openStoriaEditor(s = null) {
   const t = s || {};
   openSheet({
-    title: s ? 'Modifica momento' : 'Un momento della vostra storia',
+    title: s ? 'Momento' : 'Nuovo momento',
+    form: { id: 'storiaForm', label: s ? 'Salva' : 'Aggiungi' },
     body: `
       <form class="form" id="storiaForm" novalidate>
         ${field('Titolo', inp('titolo', t.titolo, 'required placeholder="Il primo appuntamento"'))}
@@ -1021,7 +1093,6 @@ function openStoriaEditor(s = null) {
         <label class="check-row"><input type="checkbox" name="soloMese" ${t.soloMese ? 'checked' : ''}><span>Non ricordo il giorno preciso</span></label>
         ${field('Il racconto (facoltativo)', area('testo', t.testo, 'rows="5" placeholder="Com’è andata…"'))}
         <div class="field"><span>Una foto (facoltativa)</span><div class="picker" id="storiaPicker"></div></div>
-        ${submitBtn(s ? 'Salva' : 'Aggiungi alla storia')}
       </form>`,
     onMount(el) {
       const form = el.querySelector('#storiaForm');
@@ -1054,6 +1125,7 @@ function openVoceEditor({ voce = null, lista = 'dove' } = {}) {
   const corrente = voce?.lista || lista;
   openSheet({
     title: voce ? 'Modifica' : LISTE.find((l) => l.id === corrente)?.titolo || 'Insieme',
+    form: { id: 'voceForm', label: voce ? 'Salva' : 'Aggiungi' },
     sub: voce ? '' : 'Puoi aggiungerne quante vuoi, una dopo l’altra.',
     body: `
       <form class="form" id="voceForm" novalidate>
@@ -1061,19 +1133,18 @@ function openVoceEditor({ voce = null, lista = 'dove' } = {}) {
         <div class="field"><span>In quale lista</span><div class="chips">
           ${LISTE.map((l) => `<label class="chip"><input type="radio" name="lista" value="${l.id}" ${l.id === corrente ? 'checked' : ''}><span>${esc(l.titolo)}</span></label>`).join('')}
         </div></div>
-        ${submitBtn(voce ? 'Salva' : 'Aggiungi')}
       </form>`,
     onMount(el) {
       const form = el.querySelector('#voceForm');
-      form.testo.focus();
+      form.testo.focus({ preventScroll: true });
       form.addEventListener('submit', (e) => {
         e.preventDefault();
         const d = valori(form);
-        if (!d.testo) { form.testo.focus(); return; }
+        if (!d.testo) { form.testo.focus({ preventScroll: true }); return; }
         if (voce) { store.update('voci', voce.id, { testo: d.testo, lista: d.lista }); closeSheet(); return; }
         store.add('voci', { testo: d.testo, lista: d.lista, fatto: false });
         form.testo.value = '';
-        form.testo.focus();
+        form.testo.focus({ preventScroll: true });
         toast('Aggiunto');
       });
     },
@@ -1085,12 +1156,12 @@ function openSettings() {
   const u = store.uid();
   openSheet({
     title: 'Impostazioni',
+    form: { id: 'setForm', label: 'Salva' },
     sub: state.mode === 'demo' ? 'Modalità dimostrativa: le modifiche non vengono salvate.' : state.user?.email || '',
     body: `
       <form class="form" id="setForm">
         ${field('Il tuo nome', inp('nome', nomeDi(u), 'placeholder="Come ti chiami?" autocapitalize="words"'))}
         ${field('Insieme dal', inp('inizio', state.coppia?.inizio, 'type="date"'))}
-        ${submitBtn('Salva')}
       </form>
       <div class="backup-box">
         <p class="backup-title">Copia di sicurezza</p>
