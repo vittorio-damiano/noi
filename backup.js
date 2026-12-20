@@ -103,6 +103,8 @@ export async function creaCopia(state, onProgress) {
     storia: state.storia,
     voci: state.voci,
     liste: state.liste,
+    // lettere: quelle sigillate per chi fa la copia hanno solo la busta (testo: null)
+    lettere: state.lettere || [],
   });
 
   // tutte le foto, ognuna una volta sola
@@ -232,7 +234,7 @@ function blocco(b) {
 }
 const viaggi = [...(d.viaggi || [])].sort((a, b) => (b.dal || '').localeCompare(a.dal || ''));
 let h = '<h1>My<em>&amp;</em>Vi</h1><p class="sub">Copia dei vostri ricordi del ' + e(new Date(d.esportato).toLocaleString('it-IT')) + (d.coppia && d.coppia.inizio ? ' · insieme dal ' + e(dt(d.coppia.inizio)) : '') + '</p>';
-h += '<nav><a href="#viaggi">Viaggi</a><a href="#storia">La nostra storia</a><a href="#insieme">Insieme</a></nav>';
+h += '<nav><a href="#viaggi">Viaggi</a><a href="#storia">La nostra storia</a><a href="#insieme">Insieme</a>' + ((d.lettere || []).length ? '<a href="#lettere">Lettere</a>' : '') + '</nav>';
 h += '<section class="sez" id="viaggi"><h2>Viaggi</h2>' + (viaggi.length ? '' : '<p class="note">Nessun viaggio.</p>');
 for (const v of viaggi) {
   const bl = (d.blocchi || []).filter((b) => b.viaggio === v.id).sort(ord);
@@ -251,6 +253,16 @@ h += '</ol></section><section class="sez" id="insieme"><h2>Insieme</h2>';
 const LISTE = (d.liste && d.liste.length) ? Object.fromEntries([...d.liste].sort((a, b) => (a.ordine ?? 0) - (b.ordine ?? 0)).map((l) => [l.id, l.titolo])) : { dove: 'Dove andare', cucinare: 'Cosa cucinare', fare: 'Da fare insieme' };
 for (const [id, t] of Object.entries(LISTE)) { const v = (d.voci || []).filter((x) => x.lista === id); h += '<div class="list"><h3>' + t + '</h3><ul>' + (v.map((x) => '<li class="' + (x.fatto ? 'done' : '') + '">' + e(x.testo) + '</li>').join('') || '<li class="note">Vuota</li>') + '</ul></div>'; }
 h += '</section>';
+const LET = [...(d.lettere || [])].sort((a, b) => (a.apre || '').localeCompare(b.apre || ''));
+if (LET.length) {
+  h += '<section class="sez" id="lettere"><h2>Lettere</h2>';
+  for (const l of LET) {
+    const da = d.membri && d.membri[l.autore] ? d.membri[l.autore].nome : '';
+    h += '<div class="list"><div class="k">' + e([da ? 'Da ' + da : '', l.apre ? 'si apre il ' + dt(l.apre) : ''].filter(Boolean).join(' · ')) + '</div><h3>' + e(l.busta || 'Una lettera') + '</h3>'
+      + (l.testo != null ? String(l.testo).split(/\\n\\s*\\n/).map((p) => '<p>' + e(p) + '</p>').join('') : '<p class="note">Ancora sigillata: in questa copia c’è solo la busta. Rifai la copia dopo il giorno in cui si apre.</p>') + '</div>';
+  }
+  h += '</section>';
+}
 document.getElementById('m').innerHTML = h;
 document.addEventListener('click', (ev) => {
   const z = document.querySelector('.zoom'); if (z) { z.remove(); return; }

@@ -97,3 +97,20 @@ export const voci = [
   v('fare', 'Un corso di ceramica'),
   v('fare', 'Una maratona di film sotto la coperta', true),
 ];
+
+// Lettere a tempo (inventate): una da aprire oggi, una ancora sigillata, una scritta da "te".
+// Le date sono calcolate da oggi, così l'anteprima mostra sempre tutti e tre i casi.
+export const membri = { demo: { nome: 'Vi' }, my: { nome: 'My' } };
+const giorno = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
+const isoDi = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const prossimo = (mese, g) => { const o = giorno(0); const d = new Date(o.getFullYear(), mese, g); if (d <= o) d.setFullYear(d.getFullYear() + 1); return d; };
+const L = [
+  { id: 'l1', autore: 'my', quando: giorno(0), busta: 'Per una domenica qualunque', creato: Date.now() - 41 * 864e5,
+    testo: "Amore mio,\n\nti scrivo questa lettera un mese prima che tu la legga. Non c'è un motivo preciso: volevo solo che, in un giorno qualunque, ti arrivasse una cosa bella.\n\nGrazie per i caffè portati a letto, per le mappe che leggi al contrario e per come ridi quando sbagliamo strada.\n\n(Lettera inventata, serve solo a vedere come appare.)" },
+  { id: 'l2', autore: 'my', quando: prossimo(0, 1), busta: 'Per il primo giorno dell’anno', creato: Date.now() - 3 * 864e5,
+    testo: 'Questa si apre solo a Capodanno. (Inventata.)' },
+  { id: 'l3', autore: 'demo', quando: prossimo(1, 14), busta: 'Apri a San Valentino', creato: Date.now() - 864e5,
+    testo: 'Una lettera scritta da te: tu puoi rileggerla e modificarla finché non si apre. (Inventata.)' },
+];
+export const lettere = L.map(({ id, autore, quando, busta, creato }) => ({ id, autore, apre: isoDi(quando), busta, creato, aperta: null }));
+export const lettere_testi = Object.fromEntries(L.map(({ id, autore, quando, testo }) => [id, { autore, apreIl: quando, testo }]));

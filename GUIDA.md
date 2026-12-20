@@ -73,12 +73,12 @@ Consiglio: fatene una **dopo ogni viaggio** e tenetela anche fuori dal telefono 
 |---|---|
 | `index.html` | Struttura della pagina, barra in basso, versione dei file |
 | `styles.css` | Tutto l'aspetto: colori delle sezioni (in alto nel file), caratteri, animazioni |
-| `app.js` | Le schermate (Noi, Viaggi, Storia, Insieme), i moduli, le transizioni |
+| `app.js` | Le schermate (Noi, Viaggi, Storia, Insieme, Lettere), i moduli, le transizioni |
 | `store.js` | Collegamento a Firebase (oppure ai dati dimostrativi) |
 | `photos.js` | Riduzione e caricamento delle foto |
 | `backup.js` | Copia di sicurezza (ZIP e pagina offline) |
 | `firebase-config.js` | Indirizzi del progetto Firebase. **Non sono segreti.** Se lo si imposta a `null`, l'app torna ai contenuti inventati di `data.js` |
-| `firestore.rules`, `storage.rules` | Regole di sicurezza: copia di quelle pubblicate su Firebase |
+| `firestore.rules`, `storage.rules` | Regole di sicurezza: copia di quelle pubblicate su Firebase. **Cambiare il file non basta**: va incollato e pubblicato anche in Firebase (Firestore → Rules → Publish) |
 | `icons/` | Icone dell'app. Per cambiarle si sostituiscono i PNG mantenendo gli stessi nomi e le stesse misure |
 
 **Pubblicare una modifica:**
@@ -102,7 +102,9 @@ Firestore, collezioni:
 - `storia`: momenti della cronologia;
 - `liste`: le liste di Insieme (nome, colore, ordine); finché non se ne crea una, l'app usa le tre di partenza (dove, cucinare, fare);
 - `voci`: le cose dentro le liste (`lista` = id della lista, `fatto`);
-- `config/coppia`: data di inizio; `config/membri`: nome di ciascuno e data dell'ultima copia.
+- `config/coppia`: data di inizio; `config/membri`: nome di ciascuno e data dell'ultima copia;
+- `lettere`: la busta di ogni lettera a tempo (`apre` = giorno in cui si apre, `busta` = scritta sulla busta, `autore`, `aperta` = quando l'altra persona l'ha aperta). La vedono entrambi;
+- `lettere_testi`: il testo di ogni lettera (stesso id della busta), con `apreIl` = mezzanotte del giorno scelto. Non si elenca: l'app lo legge una lettera alla volta, e le regole lo lasciano leggere all'altra persona solo da `apreIl` in poi (chi l'ha scritta può sempre rileggerla).
 
 Storage: le foto stanno in `viaggi/…`, `rullino/…` e `storia/…`, in due versioni: grande (2048 px) e piccola (`_s`, 640 px).
 
@@ -118,6 +120,8 @@ Storage: le foto stanno in `viaggi/…`, `rullino/…` e `storia/…`, in due ve
 | Sull'iPhone vedo la versione vecchia | Chiudere l'app dal multitasking e riaprirla. Chi modifica: ricordarsi di aumentare `?v=` |
 | Il sito non si apre | Controllare su githubstatus.com. I ricordi restano comunque in Firebase e nelle copie di sicurezza |
 | Arriva l'email del budget | Guardare su console.cloud.google.com/billing → *Reports* quale servizio consuma |
+| Una lettera si legge prima del giorno scelto | Le regole aggiornate non sono state pubblicate: incollare `firestore.rules` in Firebase → Firestore → Rules → *Publish* |
+| Una lettera dice *"ancora qualche istante"* | L'orologio del telefono è avanti rispetto a quello di Google: si apre da sola dopo pochi minuti |
 
 ---
 

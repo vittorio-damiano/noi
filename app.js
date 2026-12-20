@@ -91,6 +91,7 @@ const ico = {
   download: svg('<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>'),
   avanti: svg('<path d="M9 5l7 7-7 7"/>'),
   persona: svg('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4.1-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/>'),
+  busta: svg('<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M4.2 7.2 12 13l7.8-5.8"/>'),
 };
 const TIPI = {
   foto: { nome: 'Foto', nuovo: 'Nuove foto' },
@@ -133,11 +134,15 @@ const semiListe = () => (state.liste?.length ? [] : LISTE_BASE.map((l) => ({
 function parse(hash = location.hash) {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   if (parts[0] === 'viaggi' && parts[1]) return { section: 'viaggi', view: 'viaggio', id: decodeURIComponent(parts[1]) };
+  if (parts[0] === 'lettere' && parts[1]) return { section: 'lettera', view: 'lettera', id: decodeURIComponent(parts[1]) };
+  if (parts[0] === 'lettere') return { section: 'home', view: 'lettere' };
   if (['viaggi', 'storia', 'insieme'].includes(parts[0])) return { section: parts[0], view: parts[0] };
   return { section: 'home', view: 'home' };
 }
 
-const views = { home: viewHome, viaggi: viewViaggi, viaggio: viewViaggio, storia: viewStoria, insieme: viewInsieme };
+const views = { home: viewHome, viaggi: viewViaggi, viaggio: viewViaggio, storia: viewStoria, insieme: viewInsieme, lettere: viewLettere, lettera: viewLettera };
+// pagine "figlie": hanno la freccia per tornare indietro (e dove tornare se si è arrivati da un link diretto)
+const INDIETRO = { viaggio: '#/viaggi', lettere: '#/', lettera: '#/lettere' };
 
 function render() {
   let r = parse();
@@ -159,16 +164,20 @@ function render() {
   const bg = getComputedStyle(document.body).getPropertyValue('--bg').trim();
   themeMeta.content = bg;
   document.documentElement.style.backgroundColor = bg; // anche lo spazio quando si tira la pagina oltre il bordo
-  document.title = r.view === 'viaggio' ? `${trovaViaggio(r.id)?.citta ?? 'Viaggio'} · ${APP}` : APP;
+  document.title = r.view === 'viaggio' ? `${trovaViaggio(r.id)?.citta ?? 'Viaggio'} · ${APP}` : r.view === 'lettera' ? `Lettera · ${APP}` : APP;
   if (r.view === 'login') bindLogin();
   aggiornaTopbar(r);
 }
 
-const TITOLI = { home: APP, viaggi: 'Viaggi', storia: 'La nostra storia', insieme: 'Insieme' };
+const TITOLI = { home: APP, viaggi: 'Viaggi', storia: 'La nostra storia', insieme: 'Insieme', lettere: 'Lettere', lettera: 'Lettera' };
 function aggiornaTopbar(r = parse()) {
-  const titolo = r.view === 'viaggio' ? trovaViaggio(r.id)?.citta || '' : TITOLI[r.view] || '';
+  const titolo = r.view === 'viaggio' ? trovaViaggio(r.id)?.citta || ''
+    : r.view === 'lettera' ? state.lettere.find((l) => l.id === r.id)?.busta || 'Lettera'
+    : TITOLI[r.view] || '';
   topbar.querySelector('.tb-title').textContent = titolo;
-  topbar.querySelector('.tb-back').hidden = r.view !== 'viaggio';
+  const back = topbar.querySelector('.tb-back');
+  back.hidden = !INDIETRO[r.view];
+  if (INDIETRO[r.view]) back.setAttribute('href', INDIETRO[r.view]);
   const hero = app.querySelector('.hero');
   topbar.dataset.soglia = hero ? Math.max(60, hero.offsetHeight - 70) : 70;
   mostraTopbar();
@@ -398,6 +407,8 @@ function viewHome() {
 
       ${heroHome()}
 
+      ${lettereHome()}
+
       ${ric ? `
         <h2 class="section-label">${esc(ric.etichetta)}</h2>
         <a class="memory card" href="${ric.href}">
@@ -411,6 +422,8 @@ function viewHome() {
       ${prossimo ? `<h2 class="section-label">Prossimo viaggio</h2>${coverCard(prossimo)}` : ''}
 
       ${prossimaAvventura()}
+
+      ${invitoLettere()}
 
       ${ultimo ? `<h2 class="section-label">Ultimo viaggio</h2>${coverCard(ultimo)}` : ''}
 
@@ -716,6 +729,320 @@ function viewInsieme() {
       </div>
       ${plusRow('Nuova lista', 'lista-new', 'style="margin-top:18px"')}
     </section>`;
+}
+
+/* ───────── Lettere a tempo ───────── */
+// Ogni lettera ha due parti: la busta (collezione "lettere": giorno, scritta, chi l'ha scritta), che vedono entrambi,
+// e il testo ("lettere_testi"), che il database fa leggere all'altra persona solo dal giorno scelto.
+const mia = (l) => l.autore === store.uid();
+const apribile = (l) => !!l.apre && l.apre <= oggiISO();
+const leggibile = (l) => mia(l) || apribile(l);
+const trovaLettera = (id) => state.lettere.find((l) => l.id === id);
+const lettereOrdinate = () => [...state.lettere].sort((a, b) => (a.apre || '').localeCompare(b.apre || '') || ms(a.creato) - ms(b.creato));
+const altroNome = () => nomeDi(Object.keys(state.membri || {}).find((u) => u !== store.uid()));
+const giornoTs = (t) => (ms(t) ? new Date(ms(t)).toLocaleDateString('it-IT', LUNGA) : '');
+const fraQuanto = (s) => { const n = fraGiorni(s); return n <= 0 ? 'oggi' : n === 1 ? 'domani' : `tra ${n} giorni`; };
+const giornoIntero = (s) => fmt(s, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+// testi già scaricati: id → { testo } oppure 'carico' | 'chiusa' | 'errore'
+const testi = new Map();
+let testiDi = null;
+const appenaAperte = new Set();
+let daRivelare = null;
+function testoDi(l) {
+  if (testiDi !== store.uid()) { testi.clear(); testiDi = store.uid(); }
+  const t = testi.get(l.id);
+  if (t === undefined || t === 'errore') {
+    testi.set(l.id, 'carico');
+    store.get('lettere_testi', l.id)
+      .then((d) => testi.set(l.id, { testo: d?.testo || '' }))
+      .catch((e) => { console.warn(e); testi.set(l.id, e?.code === 'permission-denied' ? 'chiusa' : 'errore'); })
+      .finally(scheduleRender);
+    return 'carico';
+  }
+  return t;
+}
+
+// la busta disegnata: lembo, sigillo con la &, francobollo con i giorni che mancano
+function busta(l, { azione = '' } = {}) {
+  const m = mia(l);
+  const ok = apribile(l);
+  const nome = nomeDi(l.autore);
+  const altro = altroNome();
+  const piccolo = m ? (altro ? `Per ${altro}` : 'La tua lettera') : nome ? `Da ${nome}` : 'Per te';
+  const titolo = l.busta || (m ? 'Una lettera' : 'Una lettera per te');
+  const n = fraGiorni(l.apre);
+  const bollo = ok
+    ? `<b class="parola">${l.apre === oggiISO() ? 'Oggi' : m ? 'Pronta' : 'Per te'}</b>`
+    : `<b${n > 99 ? ' class="lungo"' : ''}>${n}</b><small>${n === 1 ? 'giorno' : 'giorni'}</small>`;
+  const tag = azione ? 'button' : 'div';
+  return `
+    <${tag} class="busta${ok && !m && !l.aperta ? ' pronta' : ''}" ${azione}>
+      <span class="b-foglio"></span>
+      <span class="b-tasca"></span>
+      <span class="b-lembo"><i></i></span>
+      <span class="b-sigillo">&amp;</span>
+      <span class="b-bollo"><span>${bollo}</span></span>
+      <span class="b-scritta"><small>${esc(piccolo)}</small><span>${esc(titolo)}</span></span>
+    </${tag}>`;
+}
+const bustaMini = (aperta) => `<svg class="lr-busta" viewBox="0 0 52 36" aria-hidden="true"><rect class="c" x="1" y="1" width="50" height="34" rx="5"/><path class="l" d="M2.5 3.5 26 21 49.5 3.5"/>${aperta ? '' : '<circle class="s" cx="26" cy="20.5" r="5.5"/>'}</svg>`;
+
+// in Home, in alto: la lettera per te più vicina (prima quelle già pronte da aprire).
+// Quelle che si aprono tra più di due mesi stanno nella scheda piccola più in basso.
+const ATTESA_IN_VISTA = 60;
+const lettereInArrivo = () => lettereOrdinate().filter((l) => !mia(l) && (!apribile(l) || !l.aperta));
+function bustaInHome() {
+  const arrivo = lettereInArrivo();
+  return arrivo.find(apribile) || arrivo.find((l) => fraGiorni(l.apre) <= ATTESA_IN_VISTA) || null;
+}
+function lettereHome() {
+  const l = bustaInHome();
+  if (!l) return '';
+  const arrivo = lettereInArrivo();
+  const pronte = arrivo.filter(apribile);
+  const altre = arrivo.length - 1;
+  const label = pronte.length ? 'È arrivata una lettera' : 'Una lettera per te';
+  const descr = `${label}${l.busta ? `: ${l.busta}` : ''}. ${apribile(l) ? 'Si può aprire.' : `Si apre ${fraQuanto(l.apre)}.`}`;
+  return `
+    <h2 class="section-label">${label}</h2>
+    <a class="busta-link" href="#/lettere/${esc(l.id)}" aria-label="${esc(descr)}">${busta(l)}</a>
+    <a class="busta-altre" href="#/lettere">${altre > 0 ? `E ${altre === 1 ? 'un’altra lettera' : `altre ${altre} lettere`} in arrivo` : 'Tutte le lettere'}${ico.avanti}</a>`;
+}
+
+// in Home, più in basso: l'ingresso alle lettere (se non c'è già la busta in alto)
+function invitoLettere() {
+  if (bustaInHome()) return '';
+  const perMe = lettereInArrivo()[0];
+  const mie = lettereOrdinate().filter((l) => mia(l) && !apribile(l));
+  const altro = altroNome();
+  const [sopra, testo] = perMe ? ['Per te', `Una lettera si apre ${fraQuanto(perMe.apre)}`]
+    : mie.length ? ['Sigillata', `La tua lettera si apre ${fraQuanto(mie[0].apre)}`]
+    : ['Da aprire in un giorno scelto', `Scrivi qualcosa che ${altro ? esc(altro) : 'l’altra metà'} leggerà più avanti`];
+  return `
+    <h2 class="section-label">Lettere a tempo</h2>
+    <a class="next-card lettere-card" href="#/lettere">
+      ${bustaMini(false)}
+      <span class="nc-body"><span class="nc-list">${sopra}</span><span class="nc-text">${testo}</span></span>
+      <span class="nc-go">${ico.avanti}</span>
+    </a>`;
+}
+
+function rigaLettera(l) {
+  const m = mia(l);
+  const ok = apribile(l);
+  const aperta = l.aperta || appenaAperte.has(l.id);
+  const n = fraGiorni(l.apre);
+  const titolo = l.busta || (m ? 'Una lettera' : 'Una lettera per te');
+  let sotto, stato, cls;
+  if (!ok) { sotto = `Si apre il ${fmt(l.apre, LUNGA)}`; stato = n === 1 ? 'Domani' : `${n} giorni`; cls = 'chiusa'; }
+  else if (!aperta) { sotto = m ? 'Pronta, non ancora aperta' : 'Puoi aprirla adesso'; stato = m ? 'Pronta' : 'Aprila'; cls = 'pronta'; }
+  else { sotto = ms(l.aperta) ? `Aperta il ${giornoTs(l.aperta)}` : 'Aperta'; stato = ''; cls = 'aperta'; }
+  return `
+    <a class="lettera-riga ${cls}" href="#/lettere/${esc(l.id)}">
+      ${bustaMini(cls === 'aperta')}
+      <span class="lr-testo"><b>${esc(titolo)}</b><small>${esc(sotto)}</small></span>
+      ${stato ? `<span class="lr-stato">${esc(stato)}</span>` : ico.avanti}
+    </a>`;
+}
+
+function viewLettere() {
+  const tutte = lettereOrdinate();
+  const perMe = tutte.filter((l) => !mia(l));
+  const daMe = tutte.filter(mia);
+  const altro = altroNome();
+  // prima quelle da aprire, poi le sigillate, in fondo le già lette (le più recenti prima)
+  const ordina = (lista) => [
+    ...lista.filter((l) => apribile(l) && !l.aperta),
+    ...lista.filter((l) => !apribile(l)),
+    ...lista.filter((l) => apribile(l) && l.aperta).reverse(),
+  ];
+  return `
+    <section class="page lettere">
+      <a class="indietro" href="#/" data-back>${ico.back}<span>Noi</span></a>
+      <header>
+        <p class="kicker">Da aprire più avanti</p>
+        <h1 class="display">Lettere</h1>
+        <p class="page-sub">Scrivi qualcosa e scegli il giorno in cui si potrà aprire. Fino ad allora ${altro ? esc(altro) : 'l’altra persona'} vedrà solo la busta.</p>
+      </header>
+      ${perMe.length ? `<h2 class="section-label">Per te</h2><div class="lettere-elenco">${ordina(perMe).map(rigaLettera).join('')}</div>` : ''}
+      ${daMe.length ? `<h2 class="section-label">Scritte da te</h2><div class="lettere-elenco">${ordina(daMe).map(rigaLettera).join('')}</div>` : ''}
+      ${tutte.length ? '' : empty('Ancora nessuna lettera', 'La prima potrebbe aprirsi al vostro anniversario, a Natale o tra un anno esatto.')}
+      ${plusRow('Scrivi una lettera', 'lettera-new', 'style="margin-top:22px"')}
+    </section>`;
+}
+
+function viewLettera({ id }) {
+  const l = trovaLettera(id);
+  const indietro = `<a href="#/lettere" class="back-btn glass" data-back aria-label="Torna indietro">${ico.back}</a>`;
+  if (!l) return `<section class="lettera-pagina">${indietro}<div class="busta-palco"><h1 class="lp-titolo">Questa lettera non c’è più</h1></div></section>`;
+  const m = mia(l);
+  const nome = nomeDi(l.autore);
+  const titolo = l.busta || (m ? 'Una lettera' : 'Una lettera per te');
+
+  // ancora sigillata: solo la busta e quanto manca
+  if (!leggibile(l)) {
+    return `
+      <section class="lettera-pagina">
+        ${indietro}
+        <div class="busta-palco">
+          ${busta(l)}
+          <p class="lp-kicker">${nome ? `Da ${esc(nome)}` : 'Per te'}</p>
+          <h1 class="lp-titolo">${esc(titolo)}</h1>
+          <p class="lp-quando">Si apre ${fraQuanto(l.apre)}, ${esc(giornoIntero(l.apre))}</p>
+          <p class="lp-nota">Fino ad allora resta sigillata: nemmeno l’app può leggerla.</p>
+        </div>
+      </section>`;
+  }
+
+  // pronta ma non ancora aperta: la si apre toccando il sigillo
+  if (!m && !l.aperta && !appenaAperte.has(l.id)) {
+    testoDi(l); // intanto la scarica, così si apre subito
+    return `
+      <section class="lettera-pagina">
+        ${indietro}
+        <div class="busta-palco">
+          ${busta(l, { azione: `data-action="lettera-apri" data-id="${esc(l.id)}" aria-label="Apri la lettera"` })}
+          <p class="lp-kicker">${nome ? `Da ${esc(nome)}` : 'Per te'}</p>
+          <h1 class="lp-titolo">${esc(titolo)}</h1>
+          <button class="btn-apri" type="button" data-action="lettera-apri" data-id="${esc(l.id)}">Apri la lettera</button>
+        </div>
+      </section>`;
+  }
+
+  const t = testoDi(l);
+  const corpo = typeof t === 'object' ? (t.testo ? paragrafi(t.testo) : '<p class="f-vuota">La lettera è vuota.</p>')
+    : t === 'carico' ? '<p class="f-attesa"><i></i><i></i><i></i></p>'
+    : t === 'chiusa' ? '<p class="f-vuota">Si apre a mezzanotte: ancora qualche istante.</p>'
+    : `<p class="f-vuota">Non riesco a scaricarla. Controlla la connessione.</p><button class="btn-link" type="button" data-action="lettera-riprova" data-id="${esc(l.id)}">Riprova</button>`;
+  const rivela = daRivelare === l.id;
+  if (rivela) setTimeout(() => { if (daRivelare === l.id) daRivelare = null; }, 0);
+  const aperta = l.aperta || appenaAperte.has(l.id);
+  const nota = m
+    ? aperta ? `${altroNome() ? esc(altroNome()) : 'L’altra persona'} l’ha aperta${ms(l.aperta) ? ` il ${esc(giornoTs(l.aperta))}` : ''}.`
+      : apribile(l) ? 'È pronta: aspetta solo di essere aperta.' : `Si apre ${fraQuanto(l.apre)}, ${esc(giornoIntero(l.apre))}. Fino ad allora puoi ancora cambiarla.`
+    : ms(l.aperta) ? `Aperta il ${esc(giornoTs(l.aperta))}.` : `Si può aprire dal ${esc(fmt(l.apre, LUNGA))}.`;
+  return `
+    <section class="lettera-pagina">
+      ${indietro}
+      ${m && !aperta ? `<button class="edit-btn glass" data-action="lettera-edit" data-id="${esc(l.id)}">Modifica</button>` : ''}
+      <p class="lp-kicker lp-sopra">${m ? (altroNome() ? `Per ${esc(altroNome())}` : 'La tua lettera') : nome ? `Da ${esc(nome)}` : 'Per te'}</p>
+      <article class="foglio${rivela ? ' appena' : ''}">
+        ${ms(l.creato) ? `<p class="f-data">${esc(giornoTs(l.creato))}</p>` : ''}
+        ${l.busta ? `<h1 class="f-titolo">${esc(l.busta)}</h1>` : ''}
+        <div class="f-testo">${corpo}</div>
+        ${nome ? `<p class="f-firma">${esc(nome)}</p>` : ''}
+      </article>
+      <p class="lp-meta">${nota}</p>
+      ${m && !aperta ? `<button class="btn-danger lp-elimina" type="button" data-action="lettera-del" data-id="${esc(l.id)}">Elimina la lettera</button>` : ''}
+    </section>`;
+}
+
+// l'apertura: il sigillo salta, il lembo si alza, il foglio esce dalla busta
+async function apriLettera(id) {
+  const l = trovaLettera(id);
+  if (!l || !apribile(l) || mia(l)) return;
+  const b = app.querySelector('.busta-palco .busta');
+  if (b?.classList.contains('si-apre')) return;
+  testoDi(l);
+  ui.holdUntil = Date.now() + 2400;
+  if (b && !reduceMotion) {
+    b.classList.add('si-apre');
+    setTimeout(() => coriandoli(b.querySelector('.b-sigillo')), 180);
+    await new Promise((r) => setTimeout(r, 1350));
+  }
+  appenaAperte.add(id);
+  daRivelare = id;
+  if (!l.aperta) store.update('lettere', id, { aperta: store.stamp() });
+  ui.holdUntil = Date.now() + 900; // lascia finire la comparsa del foglio
+  transition('forward', () => { render(); scrollTo(0, 0); });
+}
+
+// giorni proposti quando si sceglie quando aprirla
+function dateRapide() {
+  const oggi = oggiISO();
+  const anno = new Date().getFullYear();
+  const prossimo = (m, g) => { let s = iso(new Date(anno, m, g)); if (s <= oggi) s = iso(new Date(anno + 1, m, g)); return s; };
+  const out = [];
+  const a = parseISO(state.coppia?.inizio);
+  if (a) out.push(['Anniversario', prossimo(a.getMonth(), a.getDate())]);
+  out.push(['Natale', prossimo(11, 25)], ['Capodanno', prossimo(0, 1)], ['San Valentino', prossimo(1, 14)]);
+  const d = new Date(); d.setFullYear(d.getFullYear() + 1);
+  out.push(['Tra un anno', iso(d)]);
+  // prima le più vicine
+  return out.sort((x, y) => x[1].localeCompare(y[1]));
+}
+
+function openLetteraEditor(l = null) {
+  const oggi = oggiISO();
+  const altro = altroNome();
+  const rapide = dateRapide();
+  const t = l ? testi.get(l.id) : null;
+  const apre = l?.apre || rapide.find(([n]) => n === 'Anniversario')?.[1] || piuGiorni(oggi, 30);
+  openSheet({
+    title: l ? 'La tua lettera' : 'Nuova lettera',
+    sub: `Fino al giorno scelto ${altro || 'l’altra persona'} vedrà solo la busta. Tu potrai rileggerla e cambiarla.`,
+    form: { id: 'letteraForm', label: l ? 'Salva' : 'Sigilla' },
+    body: `
+      <form class="form" id="letteraForm" novalidate>
+        <div class="field"><span>Si apre il</span>
+          <div class="chips">${rapide.map(([nome, s]) => `<button type="button" class="chip-sugg" data-giorno="${s}" aria-pressed="${s === apre}">${esc(nome)} · ${esc(fmt(s, { day: 'numeric', month: 'short' }))}</button>`).join('')}</div>
+          ${inp('apre', apre, `type="date" min="${oggi}" aria-label="Giorno in cui si apre"`)}
+        </div>
+        ${field('Sulla busta (facoltativo)', inp('busta', l?.busta, 'placeholder="Apri quando ti manco" maxlength="60" autocomplete="off" autocapitalize="sentences"'))}
+        ${field('La lettera', area('testo', typeof t === 'object' && t ? t.testo : '', 'rows="10" placeholder="Amore mio,"'), 'campo-lettera')}
+      </form>`,
+    onMount(el) {
+      const form = el.querySelector('#letteraForm');
+      const segna = () => el.querySelectorAll('[data-giorno]').forEach((c) => c.setAttribute('aria-pressed', c.dataset.giorno === form.apre.value));
+      el.querySelectorAll('[data-giorno]').forEach((c) => c.addEventListener('click', () => { form.apre.value = c.dataset.giorno; segna(); }));
+      form.apre.addEventListener('input', segna);
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const d = valori(form);
+        if (!d.testo) { form.testo.focus(); toast('Scrivi qualcosa nella lettera'); return; }
+        if (!d.apre || (d.apre < oggi && d.apre !== l?.apre)) { form.apre.focus(); toast('Scegli un giorno da oggi in poi'); return; }
+        const id = l?.id || store.newId();
+        const busta = { apre: d.apre, busta: d.busta || '' };
+        store.batch([
+          l ? { op: 'set', col: 'lettere', id, data: busta, merge: true }
+            : { op: 'set', col: 'lettere', id, data: { ...busta, aperta: null, autore: store.uid(), creato: store.stamp() } },
+          // apreIl: la mezzanotte di quel giorno, il momento da cui il database la lascia leggere
+          { op: 'set', col: 'lettere_testi', id, data: { testo: d.testo, autore: store.uid(), apreIl: parseISO(d.apre) } },
+        ]);
+        testi.set(id, { testo: d.testo });
+        closeSheet();
+        toast(l ? 'Lettera aggiornata' : `Lettera sigillata · si apre ${fraQuanto(d.apre)}`);
+      });
+    },
+  });
+}
+
+async function modificaLettera(id) {
+  const l = trovaLettera(id);
+  if (!l || !mia(l)) return;
+  if (typeof testi.get(id) !== 'object') {
+    try {
+      const d = await store.get('lettere_testi', id);
+      testi.set(id, { testo: d?.testo || '' });
+    } catch (e) {
+      console.warn(e);
+      toast('Non riesco a scaricarla, riprova');
+      return;
+    }
+  }
+  openLetteraEditor(l);
+}
+
+function eliminaLettera(id) {
+  const l = trovaLettera(id);
+  if (!l || !mia(l) || !confirm('Eliminare questa lettera? Non si potrà recuperare.')) return;
+  goBack('#/lettere');
+  // si cancella appena tornati all'elenco, così la pagina della lettera non lampeggia vuota
+  setTimeout(() => {
+    store.batch([{ op: 'delete', col: 'lettere', id }, { op: 'delete', col: 'lettere_testi', id }]);
+    testi.delete(id);
+  }, 400);
 }
 
 /* ───────── foglio in basso (moduli) ───────── */
@@ -1392,7 +1719,11 @@ async function openBackup() {
   const msg = box.querySelector('.backup-msg');
   const btn = box.querySelector('#saveCopy');
   try {
-    const res = await creaCopia(state, (fatte, tot, testo) => {
+    const lettere = await Promise.all(state.lettere.map(async (l) => {
+      if (!leggibile(l)) return { ...l, testo: null };
+      try { return { ...l, testo: (await store.get('lettere_testi', l.id))?.testo ?? '' }; } catch { return { ...l, testo: null }; }
+    }));
+    const res = await creaCopia({ ...state, lettere }, (fatte, tot, testo) => {
       bar.style.width = `${tot ? Math.max(4, (fatte / tot) * 100) : 4}%`;
       msg.textContent = testo;
     });
@@ -1423,6 +1754,7 @@ function openQuickAdd() {
     ['trip-new', ico.giornata, 'Un nuovo viaggio'],
     ['storia-new', ico.storia, 'Un momento della nostra storia'],
     ['voce-new', ico.insieme, 'Un’idea da fare insieme'],
+    ['lettera-new', ico.busta, 'Una lettera da aprire più avanti'],
   ];
   openSheet({
     title: 'Aggiungi un ricordo',
@@ -1585,6 +1917,11 @@ const azioni = {
   'lista-new': () => openListaEditor(),
   'lista-edit': (el) => openListaEditor(listeAttuali().find((l) => l.id === el.dataset.id)),
   'lista-del': (el) => eliminaLista(el.dataset.id),
+  'lettera-new': () => openLetteraEditor(),
+  'lettera-apri': (el) => apriLettera(el.dataset.id),
+  'lettera-edit': (el) => modificaLettera(el.dataset.id),
+  'lettera-del': (el) => eliminaLettera(el.dataset.id),
+  'lettera-riprova': (el) => { testi.delete(el.dataset.id); rerender(); },
   todo: (el) => {
     const voce = state.voci.find((x) => x.id === el.dataset.id);
     if (!voce) return;
@@ -1599,7 +1936,7 @@ const azioni = {
   },
 };
 // azioni che dal menu aprono un altro foglio: il foglio resta aperto e cambia contenuto
-const apronoFoglio = new Set(['quick-trip-memory', 'trip-new', 'storia-new', 'voce-new', 'backup']);
+const apronoFoglio = new Set(['quick-trip-memory', 'trip-new', 'storia-new', 'voce-new', 'lettera-new', 'backup']);
 
 document.addEventListener('click', (e) => {
   const z = e.target.closest('[data-zoom]');
@@ -1651,7 +1988,7 @@ document.addEventListener('touchend', (e) => {
 if (standalone) {
   let sx = null, dx = 0;
   addEventListener('touchstart', (e) => {
-    if (parse().view !== 'viaggio' || !sheet.hidden || !lb.hidden) return;
+    if (!INDIETRO[parse().view] || !sheet.hidden || !lb.hidden) return;
     const t = e.touches[0];
     if (t.clientX < 24) { sx = t.clientX; dx = 0; app.style.transition = 'none'; }
   }, { passive: true });
@@ -1665,7 +2002,7 @@ if (standalone) {
     sx = null;
     app.style.transition = 'transform .3s cubic-bezier(.2,.8,.2,1)';
     app.style.transform = '';
-    if (dx > 90) { app.style.transition = 'none'; goBack('#/viaggi'); }
+    if (dx > 90) { app.style.transition = 'none'; goBack(INDIETRO[parse().view] || '#/'); }
   });
 }
 

@@ -4,7 +4,7 @@
 import { firebaseConfig } from './firebase-config.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/13.5.1/';
-export const COLLEZIONI = ['viaggi', 'blocchi', 'rullino', 'storia', 'voci', 'liste'];
+export const COLLEZIONI = ['viaggi', 'blocchi', 'rullino', 'storia', 'voci', 'liste', 'lettere'];
 
 export const state = {
   mode: firebaseConfig ? 'firebase' : 'demo',
@@ -12,7 +12,7 @@ export const state = {
   user: null,
   ready: false,
   denied: false,
-  viaggi: [], blocchi: [], rullino: [], storia: [], voci: [], liste: [],
+  viaggi: [], blocchi: [], rullino: [], storia: [], voci: [], liste: [], lettere: [],
   coppia: {},
   membri: {},
 };
@@ -40,6 +40,8 @@ export function add(col, data, id = api.newId()) {
 export const set = (col, id, data, merge = true) => guard(api.set(col, id, data, merge));
 export const update = (col, id, patch) => guard(api.update(col, id, patch));
 export const remove = (col, id) => guard(api.remove(col, id));
+// Legge un solo documento (il testo di una lettera): può essere rifiutato dalle regole, quindi l'errore torna a chi chiama
+export const get = (col, id) => api.get(col, id);
 export const batch = (ops) => guard(api.batch(ops));
 export const stamp = () => api.stamp();
 export const uploadBlob = (blob, path, onProgress) => api.upload(blob, path, onProgress);
@@ -107,6 +109,7 @@ async function firebaseAdapter() {
     set: (col, id, data, merge) => F.setDoc(F.doc(db, col, id), data, { merge }),
     update: (col, id, patch) => F.updateDoc(F.doc(db, col, id), patch),
     remove: (col, id) => F.deleteDoc(F.doc(db, col, id)),
+    get: (col, id) => F.getDoc(F.doc(db, col, id)).then((s) => (s.exists() ? s.data({ serverTimestamps: 'estimate' }) : null)),
     batch: (ops) => {
       const b = F.writeBatch(db);
       ops.forEach((o) => {
@@ -140,11 +143,14 @@ async function demoAdapter() {
   const d = await import('./data.js');
   COLLEZIONI.forEach((c) => { state[c] = structuredClone(d[c] || []); });
   Object.assign(state, {
-    coppia: { ...d.coppia }, membri: {},
+    coppia: { ...d.coppia }, membri: structuredClone(d.membri || {}),
     authChecked: true, user: { uid: 'demo', email: '' }, ready: true,
   });
+  // documenti che non si elencano ma si leggono uno alla volta, come su Firebase (il testo delle lettere)
+  const nascosti = { lettere_testi: structuredClone(d.lettere_testi || {}) };
 
   const upsert = (col, id, data, merge) => {
+    if (nascosti[col]) { nascosti[col][id] = { ...(merge ? nascosti[col][id] : {}), ...data }; return; }
     if (col === 'config') {
       const k = id === 'coppia' ? 'coppia' : 'membri';
       if (!merge) state[k] = { ...data };
@@ -160,7 +166,10 @@ async function demoAdapter() {
     const val = { ...(merge && i >= 0 ? state[col][i] : {}), ...data, id };
     state[col] = i >= 0 ? state[col].map((x, j) => (j === i ? val : x)) : [...state[col], val];
   };
-  const drop = (col, id) => { state[col] = state[col].filter((x) => x.id !== id); };
+  const drop = (col, id) => {
+    if (nascosti[col]) delete nascosti[col][id];
+    else state[col] = state[col].filter((x) => x.id !== id);
+  };
   let seq = 1000;
 
   return {
@@ -170,6 +179,15 @@ async function demoAdapter() {
     set: async (col, id, data, merge) => { upsert(col, id, data, merge); emit(); },
     update: async (col, id, patch) => { upsert(col, id, patch, true); emit(); },
     remove: async (col, id) => { drop(col, id); emit(); },
+    get: async (col, id) => {
+      await new Promise((r) => setTimeout(r, 200));
+      const t = nascosti[col] ? nascosti[col][id] : state[col]?.find((x) => x.id === id);
+      // come le regole di Firebase: la lettera dell'altra persona resta illeggibile fino al giorno scelto
+      if (t && col === 'lettere_testi' && t.autore !== 'demo' && new Date(t.apreIl) > new Date()) {
+        throw Object.assign(new Error('Lettera ancora chiusa'), { code: 'permission-denied' });
+      }
+      return t ? structuredClone(t) : null;
+    },
     batch: async (ops) => {
       ops.forEach((o) => (o.op === 'delete' ? drop(o.col, o.id) : upsert(o.col, o.id, o.data, o.op === 'update' || o.merge)));
       emit();

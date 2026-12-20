@@ -6,8 +6,21 @@ service cloud.firestore {
     function membro() {
       return request.auth != null && request.auth.uid in ['6W7o53zpB8c0rRsdYDyiv8W01Y02', 'nBQbdWlMCwMGQXOEJxIWxJE39KB3'];
     }
-    match /{documento=**} {
-      allow read, write: if membro();
+
+    // Tutti i ricordi (viaggi, storia, liste, buste delle lettere…): li leggono e modificano entrambi.
+    // Il testo delle lettere ha regole sue, qui sotto.
+    match /{collezione}/{documento=**} {
+      allow read, write: if membro() && collezione != 'lettere_testi';
+    }
+
+    // Lettere a tempo: chi scrive la legge sempre; l'altra persona solo dal giorno scelto (apreIl).
+    // Il blocco è qui nel database, non solo nell'app: prima di quel giorno il testo non arriva proprio.
+    match /lettere_testi/{id} {
+      allow read: if membro() && (resource.data.autore == request.auth.uid || request.time >= resource.data.apreIl);
+      allow create: if membro() && request.resource.data.autore == request.auth.uid && request.resource.data.apreIl is timestamp;
+      allow update: if membro() && resource.data.autore == request.auth.uid
+        && request.resource.data.autore == request.auth.uid && request.resource.data.apreIl is timestamp;
+      allow delete: if membro() && resource.data.autore == request.auth.uid;
     }
   }
 }
