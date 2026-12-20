@@ -243,14 +243,16 @@ addEventListener('popstate', () => {
 /* ───────── accesso ───────── */
 const brand = `My<em>&amp;</em>Vi`;
 
+const fotoNoi = '<img class="foto-noi" src="icons/icon-512.png?v=9" alt="" width="128" height="128">';
 function viewSplash() {
-  return `<section class="splash"><h1 class="brand">${brand}</h1></section>`;
+  return `<section class="splash"><div class="splash-inner">${fotoNoi}<h1 class="brand">${brand}</h1></div></section>`;
 }
 
 function viewLogin() {
   return `
     <section class="login">
       <div class="login-inner">
+        ${fotoNoi}
         <h1 class="brand">${brand}</h1>
         <p class="login-sub">Il nostro posto, solo per noi due.</p>
         <form class="form" id="loginForm" novalidate>
@@ -310,11 +312,33 @@ function bindLogin() {
 }
 
 /* ───────── Home ───────── */
+// Un viaggio può essere ancora da fare, in corso o già fatto
+const oggiISO = () => iso(new Date());
+const fraGiorni = (s) => giorniTra(oggiISO(), s);
+const futuro = (v) => !!v.dal && v.dal > oggiISO();
+const inCorso = (v) => !!v.dal && v.dal <= oggiISO() && (v.al || v.dal) >= oggiISO();
+const viaggiFuturi = () => state.viaggi.filter(futuro).sort((a, b) => a.dal.localeCompare(b.dal));
+const viaggiFatti = () => viaggiOrdinati().filter((v) => !futuro(v));
+
+function etichettaViaggio(v) {
+  if (futuro(v)) {
+    const n = fraGiorni(v.dal);
+    return `<span class="cc-badge futuro">${n === 1 ? 'Domani si parte' : `Tra ${n} giorni`}</span>`;
+  }
+  if (inCorso(v)) return '<span class="cc-badge in-corso">In corso</span>';
+  const nGiorni = v.dal && v.al ? giorniTra(v.dal, v.al) + 1 : 0;
+  const nFoto = state.blocchi.filter((b) => b.viaggio === v.id).reduce((n, b) => n + (b.foto?.length || 0), 0)
+    + state.rullino.filter((r) => r.viaggio === v.id).length;
+  const parti = [nGiorni && `${nGiorni} ${nGiorni === 1 ? 'giorno' : 'giorni'}`, nFoto && `${nFoto} foto`].filter(Boolean);
+  return parti.length ? `<span class="cc-badge">${parti.join(' · ')}</span>` : '';
+}
+
 function coverCard(v, { eager = false } = {}) {
   const kicker = [v.paese, quando(v.dal)].filter(Boolean).join(' · ');
   return `
     <a class="cover-card" href="#/viaggi/${esc(v.id)}" style="--accent:${esc(v.accento || '#b4523a')}">
       ${photo(v.copertina, v.citta, { vt: `cover-${v.id}`, eager })}
+      ${etichettaViaggio(v)}
       <div class="cover-text">
         ${kicker ? `<p class="kicker">${esc(kicker)}</p>` : ''}
         <h2 class="cover-title" style="view-transition-name:title-${esc(v.id)}">${esc(v.citta)}</h2>
@@ -357,7 +381,8 @@ function viewHome() {
   const oggi = new Date();
   const nome = nomeDi(store.uid());
   const inizio = state.coppia?.inizio;
-  const ultimo = viaggiOrdinati()[0];
+  const ultimo = viaggiFatti()[0];
+  const prossimo = viaggiFuturi()[0];
   const ric = ricordoDelGiorno();
   const giorni = inizio ? giorniTra(inizio, iso(oggi)) : 0;
   return `
@@ -382,6 +407,8 @@ function viewHome() {
             <p class="memory-text">${esc(ric.testo)}</p>
           </div>
         </a>` : ''}
+
+      ${prossimo ? `<h2 class="section-label">Prossimo viaggio</h2>${coverCard(prossimo)}` : ''}
 
       ${prossimaAvventura()}
 
@@ -602,6 +629,10 @@ function viewViaggio({ id }) {
           <button class="chip-btn" data-action="day-new" data-id="${esc(v.id)}">${ico.giornata} Nuova giornata</button>
         </div>` : ''}
         ${stats.length ? `<ul class="stats">${stats.map(([x, s, p]) => `<li><b>${x}</b>${x === 1 ? s : p}</li>`).join('')}</ul>` : ''}
+        ${days.length >= 2 && !e ? `<nav class="day-nav" aria-label="Vai a una giornata">${days.map((d, i) => `
+          <button type="button" class="day-chip" data-action="vai-giorno" data-id="day-${esc(d.id)}">
+            <b>Giorno ${numeroGiorno(v, d, i)}</b>${d.titolo ? `<span>${esc(d.titolo)}</span>` : d.data ? `<span>${esc(cap(fmt(d.data, { weekday: 'short', day: 'numeric' })))}</span>` : ''}
+          </button>`).join('')}</nav>` : ''}
         ${intro.length || (e && !days.length) ? `<section class="day intro">${intro.map((b) => blockHTML(b, e)).join('')}${e ? `<button class="add-inline" data-action="add-block" data-id="${esc(v.id)}" data-day="">${ico.plus} Aggiungi qui</button>` : ''}</section>` : ''}
         ${days.map((d, i) => dayHTML(v, d, i, blocks.filter((b) => b.giorno === d.id), e)).join('')}
         ${!blocks.length && !roll.length ? empty('Ancora tutto da scrivere', 'Tocca + per aggiungere il primo ricordo: una foto, due righe, un posto.') : ''}
@@ -1508,6 +1539,12 @@ store.onError((e) => {
 const rerender = () => { const y = scrollY; render(); scrollTo(0, y); };
 const azioni = {
   'toggle-edit': () => { ui.edit = !ui.edit; rerender(); },
+  'vai-giorno': (el) => {
+    const g = document.getElementById(el.dataset.id);
+    if (!g) return;
+    const alto = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-t')) || 0) + 60;
+    scrollTo({ top: g.getBoundingClientRect().top + scrollY - alto, behavior: reduceMotion ? 'auto' : 'smooth' });
+  },
   settings: openSettings,
   backup: openBackup,
   logout: () => { closeSheet(); store.signOut(); },
