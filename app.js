@@ -13,6 +13,7 @@ const lb = document.getElementById('lightbox');
 const lbImg = lb.querySelector('img');
 const lbCount = lb.querySelector('.lb-count');
 const themeMeta = document.querySelector('meta[name="theme-color"]');
+const topbar = document.getElementById('topbar');
 
 const canTransition = 'startViewTransition' in document;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -88,6 +89,7 @@ const ico = {
   storia: svg('<path d="M6 3.5v17M6 6.5h11l-2.2 3.2L17 13H6"/>'),
   insieme: svg('<path d="m4 7 2 2 3.5-3.5M4 15.5l2 2 3.5-3.5M12.5 7.5H20M12.5 16H20"/>'),
   download: svg('<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>'),
+  avanti: svg('<path d="M9 5l7 7-7 7"/>'),
   persona: svg('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4.1-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/>'),
 };
 const TIPI = {
@@ -159,7 +161,22 @@ function render() {
   document.documentElement.style.backgroundColor = bg; // anche lo spazio quando si tira la pagina oltre il bordo
   document.title = r.view === 'viaggio' ? `${trovaViaggio(r.id)?.citta ?? 'Viaggio'} · ${APP}` : APP;
   if (r.view === 'login') bindLogin();
+  aggiornaTopbar(r);
 }
+
+const TITOLI = { home: APP, viaggi: 'Viaggi', storia: 'La nostra storia', insieme: 'Insieme' };
+function aggiornaTopbar(r = parse()) {
+  const titolo = r.view === 'viaggio' ? trovaViaggio(r.id)?.citta || '' : TITOLI[r.view] || '';
+  topbar.querySelector('.tb-title').textContent = titolo;
+  topbar.querySelector('.tb-back').hidden = r.view !== 'viaggio';
+  const hero = app.querySelector('.hero');
+  topbar.dataset.soglia = hero ? Math.max(60, hero.offsetHeight - 70) : 70;
+  mostraTopbar();
+}
+function mostraTopbar() {
+  topbar.classList.toggle('show', scrollY > Number(topbar.dataset.soglia || 70) && !['login', 'splash'].includes(document.body.dataset.view));
+}
+addEventListener('scroll', mostraTopbar, { passive: true });
 
 // Quando arrivano modifiche (anche dall'altro telefono) si ridisegna la pagina, senza perdere la posizione
 let queued = false, deferred = false;
@@ -354,14 +371,7 @@ function viewHome() {
       </header>
       ${state.mode === 'demo' ? '<span class="demo-note">Modalità dimostrativa · contenuti inventati</span>' : `<p class="hello">${nome ? `Ciao ${esc(nome)}` : ''}</p>`}
 
-      ${inizio ? `
-        <button class="counter card" data-action="settings">
-          <span class="counter-num">${giorni.toLocaleString('it-IT')}</span>
-          <span class="counter-label">giorni insieme<br><small>dal ${esc(fmt(inizio, LUNGA))}</small></span>
-        </button>` : `
-        <button class="counter card counter-empty" data-action="settings">
-          <span class="counter-label">Da quando state insieme?<br><small>Tocca per impostare la data</small></span>
-        </button>`}
+      ${heroHome()}
 
       ${ric ? `
         <h2 class="section-label">${esc(ric.etichetta)}</h2>
@@ -373,11 +383,78 @@ function viewHome() {
           </div>
         </a>` : ''}
 
+      ${prossimaAvventura()}
+
       ${ultimo ? `<h2 class="section-label">Ultimo viaggio</h2>${coverCard(ultimo)}` : ''}
 
       ${plusRow('Aggiungi un ricordo', 'quick-add')}
       ${promemoriaCopia()}
     </section>`;
+}
+
+// Quanto tempo insieme, in anni, mesi e giorni
+function durata(a, b) {
+  let y = b.getFullYear() - a.getFullYear();
+  let m = b.getMonth() - a.getMonth();
+  let d = b.getDate() - a.getDate();
+  if (d < 0) { m--; d += new Date(b.getFullYear(), b.getMonth(), 0).getDate(); }
+  if (m < 0) { y--; m += 12; }
+  return { y: Math.max(0, y), m: Math.max(0, m), d: Math.max(0, d) };
+}
+
+// La scheda grande della Home: una vostra foto, i giorni insieme e il prossimo anniversario
+function heroHome() {
+  const c = state.coppia || {};
+  const oggi = new Date();
+  const o0 = new Date(oggi.getFullYear(), oggi.getMonth(), oggi.getDate());
+  const a = parseISO(c.inizio);
+  if (!a) {
+    return `
+      <button class="hero-home vuoto" data-action="settings">
+        <span class="hh-text">
+          <span class="hh-kicker">Il vostro inizio</span>
+          <span class="hh-big">Da quando state insieme?</span>
+          <span class="hh-sub">Tocca per scegliere la data e una vostra foto</span>
+        </span>
+      </button>`;
+  }
+  const giorni = Math.max(0, Math.round((o0 - a) / 864e5));
+  const { y, m, d } = durata(a, o0);
+  const parti = [y && `${y} ${y === 1 ? 'anno' : 'anni'}`, m && `${m} ${m === 1 ? 'mese' : 'mesi'}`, d && `${d} ${d === 1 ? 'giorno' : 'giorni'}`].filter(Boolean);
+  const prossimo = new Date(o0.getFullYear(), a.getMonth(), a.getDate());
+  if (prossimo < o0) prossimo.setFullYear(o0.getFullYear() + 1);
+  const mancano = Math.round((prossimo - o0) / 864e5);
+  const anni = prossimo.getFullYear() - a.getFullYear();
+  const nota = mancano === 0
+    ? `Oggi è il vostro anniversario · ${anni} ${anni === 1 ? 'anno' : 'anni'} insieme`
+    : mancano === 1 ? 'Domani è il vostro anniversario' : `${mancano} giorni al vostro ${anni}° anniversario`;
+  return `
+    <button class="hero-home${c.foto ? ' con-foto' : ''}${mancano === 0 ? ' festa' : ''}" data-action="settings" aria-label="Giorni insieme: ${giorni}. Tocca per cambiare data o foto">
+      ${c.foto ? photo(c.foto, 'Noi due', { cls: 'hh-foto', eager: true }) : ''}
+      <span class="hh-text">
+        <span class="hh-kicker">Insieme da</span>
+        <span class="hh-big">${giorni.toLocaleString('it-IT')} <small>${giorni === 1 ? 'giorno' : 'giorni'}</small></span>
+        ${parti.length ? `<span class="hh-sub">${esc(parti.join(', '))}</span>` : ''}
+        <span class="hh-pill">${esc(nota)}</span>
+      </span>
+    </button>`;
+}
+
+// Una cosa ancora da fare, presa dalle liste di Insieme (la stessa per tutto il giorno)
+function prossimaAvventura() {
+  const liste = listeAttuali();
+  const ids = new Set(liste.map((l) => l.id));
+  const aperte = state.voci.filter((v) => !v.fatto && ids.has(v.lista));
+  if (!aperte.length) return '';
+  const seme = [...iso(new Date())].reduce((h, ch) => (h * 33 + ch.charCodeAt(0)) >>> 0, 11);
+  const v = aperte[seme % aperte.length];
+  const l = liste.find((x) => x.id === v.lista);
+  return `
+    <h2 class="section-label">Prossima avventura</h2>
+    <a class="next-card tint-${esc(COLORI_LISTE.includes(l?.colore) ? l.colore : 'rosa')}" href="#/insieme">
+      <span class="nc-body"><span class="nc-list">${esc(l?.titolo || 'Insieme')}</span><span class="nc-text">${esc(v.testo)}</span></span>
+      <span class="nc-go">${ico.avanti}</span>
+    </a>`;
 }
 
 // Se ci sono ricordi e l'ultima copia è vecchia (o non c'è), un invito discreto a farne una
@@ -1235,6 +1312,7 @@ function openSettings() {
       <form class="form" id="setForm">
         ${field('Il tuo nome', inp('nome', nomeDi(u), 'placeholder="Come ti chiami?" autocapitalize="words"'))}
         ${field('Insieme dal', inp('inizio', state.coppia?.inizio, 'type="date"'))}
+        <div class="field"><span>Una vostra foto per la Home</span><div class="picker" id="homePicker"></div></div>
       </form>
       <div class="backup-box">
         <p class="backup-title">Copia di sicurezza</p>
@@ -1244,12 +1322,24 @@ function openSettings() {
       ${state.mode === 'firebase' ? '<button class="btn-danger" type="button" data-action="logout">Esci</button>' : ''}`,
     onMount(el) {
       const form = el.querySelector('#setForm');
-      form.addEventListener('submit', (e) => {
+      const pk = picker(el.querySelector('#homePicker'), [state.coppia?.foto], { multiple: false });
+      form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const d = valori(form);
-        store.set('config', 'membri', { [u]: { nome: d.nome || '' } });
-        store.set('config', 'coppia', { inizio: d.inizio || '' });
-        closeSheet();
+        const b = busy(form, 'Salvo…');
+        try {
+          let foto = pk.items[0]?.f || null;
+          const file = pk.nuovi()[0];
+          if (file) foto = await caricaFoto(file, 'home', (x) => b.set(`Carico la foto · ${percent(x)}`));
+          pk.rimossi().forEach(eliminaFoto);
+          store.set('config', 'membri', { [u]: { nome: d.nome || '' } });
+          store.set('config', 'coppia', { inizio: d.inizio || '', foto });
+          closeSheet();
+        } catch (ex) {
+          console.error(ex);
+          toast('La foto non si è caricata, riprova');
+          b.done();
+        }
       });
     },
   });
@@ -1379,6 +1469,27 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeSheet();
 });
 
+/* ───────── piccole gioie ───────── */
+function coriandoli(origine) {
+  if (reduceMotion || !origine) return;
+  const r = origine.getBoundingClientRect();
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  const colori = ['#ef4f37', '#ffd36e', '#7c4dff', '#00a99a', '#ff8fb1', '#6fa8ef'];
+  for (let i = 0; i < 18; i++) {
+    const p = document.createElement('i');
+    p.className = 'coriandolo';
+    p.style.cssText = `left:${cx}px;top:${cy}px;background:${colori[i % colori.length]};${i % 3 === 0 ? 'border-radius:50%;width:7px;height:7px;' : ''}`;
+    document.body.appendChild(p);
+    const ang = Math.random() * Math.PI * 2;
+    const dist = 36 + Math.random() * 64;
+    p.animate([
+      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
+      { transform: `translate(calc(-50% + ${Math.cos(ang) * dist}px), calc(-50% + ${Math.sin(ang) * dist - 24}px)) rotate(${Math.random() * 540}deg) scale(.5)`, opacity: 0 },
+    ], { duration: 650 + Math.random() * 300, easing: 'cubic-bezier(.2, .8, .2, 1)' }).finished.then(() => p.remove());
+  }
+}
+
 /* ───────── messaggi ───────── */
 let toastTimer;
 function toast(msg, { sticky = false } = {}) {
@@ -1445,6 +1556,7 @@ const azioni = {
     el.classList.toggle('done', fatto);
     el.classList.add('anim');
     el.setAttribute('aria-pressed', fatto);
+    if (fatto) coriandoli(el.querySelector('.check'));
     ui.holdUntil = Date.now() + 450; // lascia finire l'animazione prima di ridisegnare
     store.update('voci', voce.id, { fatto });
   },

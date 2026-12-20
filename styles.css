@@ -819,3 +819,93 @@ html.locked, html.locked body { overflow: hidden; overscroll-behavior: none; }
   color: var(--accent); font-size: 17px; font-weight: 600;
 }
 .pill-btn:active { transform: none; opacity: .5; }
+
+/* ═════════ Rifinitura: Home più vostra, titolo compatto, storia a schede, piccole gioie ═════════ */
+
+/* scheda grande della Home */
+.hero-home {
+  position: relative; display: block; width: 100%;
+  min-height: 236px; margin: 4px 0 0; padding: 0;
+  border: 0; border-radius: 32px; overflow: hidden;
+  text-align: left; color: #fff;
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(255, 255, 255, .35), transparent 55%),
+    radial-gradient(90% 80% at 0% 100%, rgba(255, 180, 120, .55), transparent 60%),
+    linear-gradient(140deg, #ff5a3c 0%, #ff6f91 55%, #ff9a62 100%);
+  box-shadow: 0 26px 50px -30px rgba(160, 40, 30, .8);
+  transition: transform .25s var(--ease);
+}
+.hero-home.con-foto { min-height: 340px; background: #222; }
+.hero-home .hh-foto { position: absolute; inset: 0; }
+.hero-home.con-foto::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(to top, rgba(0, 0, 0, .62), rgba(0, 0, 0, .12) 55%, rgba(0, 0, 0, 0) 75%);
+}
+.hh-text {
+  position: relative; z-index: 1;
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 4px;
+  min-height: inherit; padding: 24px;
+}
+.hh-kicker { font: 700 12px/1 var(--sans); letter-spacing: .16em; text-transform: uppercase; opacity: .9; }
+.hh-big { font: 400 68px/1 var(--serif); letter-spacing: -.035em; }
+.hh-big small { font-size: 24px; letter-spacing: 0; }
+.hero-home.vuoto .hh-big { font-size: 34px; line-height: 1.1; margin-top: 6px; }
+.hh-sub { font: italic 19px/1.3 var(--serif); opacity: .95; }
+.hh-pill {
+  align-self: flex-start; margin-top: 14px; padding: 8px 13px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, .24);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  font: 600 13.5px/1.2 var(--sans);
+}
+.hero-home.festa .hh-pill { background: #fff; color: #ef4f37; }
+.hero-home:active, .memory:active, .next-card:active { transform: scale(.98); }
+.memory, .next-card { transition: transform .25s var(--ease); }
+
+/* prossima avventura */
+.next-card {
+  --ink: #2b2326;
+  display: flex; align-items: center; gap: 14px;
+  padding: 18px 18px 18px 20px; border-radius: 24px;
+  background: var(--tint); color: var(--ink); text-decoration: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 16px 34px -24px rgba(0, 0, 0, .45);
+}
+.nc-body { flex: 1; min-width: 0; }
+.nc-list { display: block; font: 700 11px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; opacity: .55; }
+.nc-text { display: block; margin-top: 6px; font: 400 23px/1.2 var(--serif); }
+.nc-go { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: rgba(255, 255, 255, .6); }
+.nc-go svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+/* titolo compatto che compare scorrendo, come nelle app iPhone */
+.topbar {
+  position: fixed; z-index: 15; top: 0; left: 0; right: 0;
+  height: calc(var(--safe-t) + 46px); padding-top: var(--safe-t);
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.8); backdrop-filter: blur(22px) saturate(1.8);
+  box-shadow: 0 0.5px 0 var(--line);
+  opacity: 0; transform: translateY(-6px); pointer-events: none;
+  transition: opacity .22s ease, transform .22s ease;
+  view-transition-name: topbar;
+}
+.topbar.show { opacity: 1; transform: none; pointer-events: auto; }
+.tb-title { max-width: 62vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 17px/1 var(--sans); color: var(--fg); }
+.tb-back { position: absolute; left: 6px; bottom: 3px; width: 40px; height: 40px; display: grid; place-items: center; color: var(--accent); }
+.tb-back svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+body[data-view="login"] .topbar, body[data-view="splash"] .topbar { display: none; }
+
+/* la nostra storia: ogni momento è una scheda di vetro */
+.timeline { padding-left: 26px; }
+.timeline::before { left: 5px; top: 26px; bottom: 26px; background: linear-gradient(rgba(255, 211, 110, .9), rgba(255, 255, 255, .25)); }
+.timeline li {
+  margin-bottom: 18px; padding: 18px 18px 20px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, .13);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16), 0 18px 36px -26px rgba(10, 10, 60, .7);
+}
+.timeline li::before { left: -26px; top: 24px; width: 12px; height: 12px; background: var(--accent); box-shadow: 0 0 0 4px rgba(255, 211, 110, .25); }
+.timeline .ph { margin-top: 16px; border-radius: 16px; }
+.timeline .tools button { background: rgba(255, 255, 255, .18); color: #fff; }
+
+/* coriandoli quando si spunta qualcosa */
+.coriandolo { position: fixed; z-index: 80; width: 7px; height: 11px; border-radius: 2px; pointer-events: none; }
