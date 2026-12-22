@@ -31,7 +31,6 @@ body {
   font: 17px/1.45 var(--sans);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color .4s var(--ease), color .4s var(--ease);
 }
 body::before {
   content: ""; position: fixed; inset: 0; z-index: -1;
@@ -391,7 +390,6 @@ body[data-view="viaggio"] .tabbar, body[data-view="login"] .tabbar, body[data-vi
   -webkit-backdrop-filter: blur(22px) saturate(1.7);
   backdrop-filter: blur(22px) saturate(1.7);
   box-shadow: 0 -0.5px 0 var(--line);
-  view-transition-name: tabbar;
 }
 .tabbar a {
   flex: 1;
@@ -449,9 +447,8 @@ body[data-view="viaggio"] .tabbar, body[data-view="login"] .tabbar, body[data-vi
 ::view-transition-group(*) { animation-duration: .5s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
 ::view-transition-old(*.cover), ::view-transition-new(*.cover) { height: 100%; object-fit: cover; }
 
-/* cambio sezione: la nuova sale dolcemente, la vecchia svanisce */
-html[data-dir="tab"]::view-transition-old(root) { animation: .22s ease both vt-out; }
-html[data-dir="tab"]::view-transition-new(root) { animation: .45s cubic-bezier(.2, .8, .2, 1) both vt-rise; }
+/* cambio sezione (cambioPagina in app.js): il contenuto sale dolcemente; sfondo e barre restano fermi */
+#app.entra { animation: .45s cubic-bezier(.2, .8, .2, 1) backwards vt-rise; transform-origin: 50% 40vh; }
 /* apertura e chiusura di un viaggio: la copertina si trasforma, il resto sfuma */
 html[data-dir="forward"]::view-transition-old(root),
 html[data-dir="back"]::view-transition-old(root) { animation: .3s ease both vt-out-scale; }
@@ -783,6 +780,23 @@ body[data-section="storia"] .tabbar a { color: rgba(255, 255, 255, .8); }
 body[data-section="storia"] .tabbar a[aria-current] { color: var(--accent); }
 .tabbar svg { width: 24px; height: 24px; }
 
+/* aprendo e chiudendo un viaggio o una lettera le barre restano davanti alle foto che si muovono, ma con un fondo pieno:
+   il vetro (backdrop-filter) dentro una view transition su iPhone diventa un rettangolo colorato */
+html[data-dir] .tabbar, html[data-dir] .topbar {
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  transition: none;
+}
+html[data-dir] .tabbar { view-transition-name: tabbar; background: color-mix(in srgb, var(--card) 58%, var(--bg)); }
+html[data-dir] .topbar.show { view-transition-name: topbar; background: var(--bg); }
+
+/* App aperta dalla Home: la barra sta sempre in fondo allo schermo, anche nelle sezioni vuote (--schermo-h è in index.html).
+   iPhone, se la pagina non è più alta dello schermo, può contare lo spazio senza la zona dell'orologio: la barra restava
+   sollevata con una striscia sotto. Quindi la pagina è sempre un punto più alta, e barra e sfondo si misurano dall'alto. */
+html.schermo-intero body { min-height: calc(var(--schermo-h) + 1px); }
+/* translateZ: su un livello suo, altrimenti iPhone taglia lo sfondo dove finisce quello spazio */
+html.schermo-intero body::before { bottom: auto; height: var(--schermo-h); transform: translateZ(0); }
+html.schermo-intero .tabbar { bottom: auto; top: calc(var(--schermo-h) - 66px - max(12px, calc(var(--safe-b) - 6px))); }
+
 /* mentre il foglio si chiude non deve rubare tocchi alla pagina */
 .sheet-backdrop:not(.open), .sheet:not(.open) { pointer-events: none; }
 html.locked, html.locked body { overflow: hidden; overscroll-behavior: none; }
@@ -884,11 +898,10 @@ html.locked, html.locked body { overflow: hidden; overscroll-behavior: none; }
   background: color-mix(in srgb, var(--bg) 70%, transparent);
   -webkit-backdrop-filter: blur(22px) saturate(1.8); backdrop-filter: blur(22px) saturate(1.8);
   box-shadow: 0 0.5px 0 var(--line);
-  opacity: 0; transform: translateY(-6px); pointer-events: none;
-  transition: opacity .22s ease, transform .22s ease;
-  view-transition-name: topbar;
+  opacity: 0; visibility: hidden; transform: translateY(-6px); pointer-events: none;
+  transition: opacity .22s ease, transform .22s ease, visibility 0s .22s;
 }
-.topbar.show { opacity: 1; transform: none; pointer-events: auto; }
+.topbar.show { opacity: 1; visibility: visible; transform: none; pointer-events: auto; transition-delay: 0s; }
 .tb-title { max-width: 62vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 17px/1 var(--sans); color: var(--fg); }
 .tb-back { position: absolute; left: 6px; bottom: 3px; width: 40px; height: 40px; display: grid; place-items: center; color: var(--accent); }
 .tb-back svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }

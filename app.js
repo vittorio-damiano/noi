@@ -206,14 +206,38 @@ function scheduleRender() {
 }
 app.addEventListener('focusout', () => { if (deferred) { deferred = false; setTimeout(scheduleRender, 0); } });
 
-function transition(dir, update) {
-  if (!canTransition || reduceMotion) { update(); return; }
+// Cambio di pagina con la barra in basso sempre presente: si muove solo il contenuto.
+// Le barre di vetro non entrano nell'animazione: durante una view transition iPhone disegna la loro sfocatura come
+// un rettangolo pieno (una banda in alto e gli angoli colorati dietro la barra in basso). Anche lo sfondo cambia
+// subito, senza sfumare: nella zona dell'orologio iPhone mette il colore nuovo all'istante e si vedrebbe lo stacco.
+const SENZA_BARRA = ['viaggio', 'lettera', 'login', 'splash'];
+function cambioPagina(update) {
+  update();
+  app.classList.remove('entra');
+  void app.offsetWidth; // fa ripartire l'animazione anche toccando in fretta più sezioni
+  app.classList.add('entra');
+}
+app.addEventListener('animationend', (e) => { if (e.target === app) app.classList.remove('entra'); });
+
+let vtInCorso = null; // l'animazione del browser in corso (viaggi e lettere)
+function transition(dir, aggiorna) {
+  // la barra del titolo va decisa subito, non all'evento di scorrimento: arriverebbe ad animazione già partita
+  const update = () => { aggiorna(); mostraTopbar(); };
+  vtInCorso?.skipTransition();
+  if (reduceMotion) { update(); return; }
+  if (!SENZA_BARRA.includes(document.body.dataset.view) && !SENZA_BARRA.includes(parse().view)) { cambioPagina(update); return; }
+  app.classList.remove('entra');
+  if (!canTransition) { update(); return; }
   document.documentElement.dataset.dir = dir;
-  const t = document.startViewTransition(update);
+  const t = vtInCorso = document.startViewTransition(update);
   // se si tocca di nuovo prima della fine, la transizione precedente viene saltata: va bene così
   t.ready.catch(() => {});
   t.updateCallbackDone.catch(() => {});
-  t.finished.catch(() => {}).finally(() => delete document.documentElement.dataset.dir);
+  t.finished.catch(() => {}).finally(() => {
+    if (vtInCorso !== t) return; // ne è già partita un'altra
+    vtInCorso = null;
+    delete document.documentElement.dataset.dir;
+  });
 }
 
 function go(hash, dir = 'forward') {

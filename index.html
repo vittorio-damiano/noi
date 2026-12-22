@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="it">
+<html lang="it" style="background-color:#ffd5c4">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -7,23 +7,41 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="My&amp;Vi">
-<meta name="theme-color" content="#f1ddd5">
-<link rel="manifest" href="manifest.webmanifest?v=23">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=23">
-<link rel="icon" href="icons/icon-192.png?v=23">
-<link rel="stylesheet" href="styles.css?v=23">
+<meta name="theme-color" content="#ffd5c4">
+<link rel="manifest" href="manifest.webmanifest?v=24">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=24">
+<link rel="icon" href="icons/icon-192.png?v=24">
+<link rel="stylesheet" href="styles.css?v=24">
 <title>My&amp;Vi</title>
 <!-- versione dei file: va aumentata a ogni pubblicazione, così iPhone scarica subito la nuova -->
 <script type="importmap">
 {
   "imports": {
-    "./store.js": "./store.js?v=23",
-    "./photos.js": "./photos.js?v=23",
-    "./backup.js": "./backup.js?v=23",
-    "./data.js": "./data.js?v=23",
-    "./firebase-config.js": "./firebase-config.js?v=23"
+    "./store.js": "./store.js?v=24",
+    "./photos.js": "./photos.js?v=24",
+    "./backup.js": "./backup.js?v=24",
+    "./data.js": "./data.js?v=24",
+    "./firebase-config.js": "./firebase-config.js?v=24"
   }
 }
+</script>
+<script>
+/* Altezza vera dello schermo quando l'app è aperta dalla Home: serve subito, prima di disegnare (vedi .schermo-intero in styles.css) */
+(function () {
+  var root = document.documentElement;
+  function misura() {
+    var daHome = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    var lungo = Math.max(screen.width, screen.height), corto = Math.min(screen.width, screen.height);
+    var orizzontale = matchMedia('(orientation: landscape)').matches;
+    /* solo se occupa davvero tutto lo schermo: non in Safari, non su iPad diviso */
+    var intero = daHome && Math.abs(innerWidth - (orizzontale ? lungo : corto)) <= 1;
+    root.classList.toggle('schermo-intero', intero);
+    if (intero) root.style.setProperty('--schermo-h', (orizzontale ? corto : lungo) + 'px');
+    else root.style.removeProperty('--schermo-h');
+  }
+  misura();
+  ['resize', 'orientationchange', 'pageshow'].forEach(function (e) { addEventListener(e, misura); });
+})();
 </script>
 </head>
 <body data-section="home" data-view="splash">
@@ -66,6 +84,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=23"></script>
+  <script type="module" src="app.js?v=24"></script>
 </body>
 </html>
