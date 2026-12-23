@@ -112,7 +112,7 @@ export async function creaCopia(state, onProgress) {
   const riferimenti = [];
   const segna = (f) => {
     if (!f?.url) return;
-    if (!foto.has(f.url)) foto.set(f.url, `foto/${String(foto.size + 1).padStart(4, '0')}.jpg`);
+    if (!foto.has(f.url)) foto.set(f.url, `foto/${String(foto.size + 1).padStart(4, '0')}.${/\.(png|webp)$/.exec(f.path || '')?.[1] || 'jpg'}`);
     f.file = foto.get(f.url);
     riferimenti.push(f);
   };
@@ -120,6 +120,9 @@ export async function creaCopia(state, onProgress) {
   dati.blocchi.forEach((b) => (b.foto || []).forEach(segna));
   dati.rullino.forEach((r) => segna(r.foto));
   dati.storia.forEach((s) => segna(s.foto));
+  Object.values(dati.membri || {}).forEach((m) => { segna(m?.figura); segna(m?.figura?.pura); });
+  segna(dati.coppia?.figura);
+  (dati.coppia?.facce || []).forEach(segna);
 
   const zip = new Zip();
   const mancanti = [];

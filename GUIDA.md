@@ -102,11 +102,12 @@ Firestore, collezioni:
 - `storia`: momenti della cronologia;
 - `liste`: le liste di Insieme (nome, colore, ordine); finché non se ne crea una, l'app usa le tre di partenza (dove, cucinare, fare);
 - `voci`: le cose dentro le liste (`lista` = id della lista, `fatto`);
-- `config/coppia`: data di inizio; `config/membri`: nome di ciascuno e data dell'ultima copia;
+- `config/coppia`: data di inizio, foto della Home e `figura` (voi due ritagliati: a mezzo busto sbucate da dietro la scheda dei giorni insieme, a figura intera ci state sopra) e `facce` (i vostri visi ritagliati, che volano tra i coriandoli quando in Insieme si segna una cosa fatta);
+- `config/membri`: per ciascuno nome, data dell'ultima copia e `figura` (la persona ritagliata che l'altra vede in Home dietro la busta e quando apre una sua lettera). Le figure si scelgono nelle Impostazioni: serve un'immagine con lo sfondo trasparente, il bordo bianco lo mette l'app;
 - `lettere`: la busta di ogni lettera a tempo (`apre` = giorno in cui si apre, `busta` = scritta sulla busta, `autore`, `aperta` = quando l'altra persona l'ha aperta). La vedono entrambi;
 - `lettere_testi`: il testo di ogni lettera (stesso id della busta), con `apreIl` = mezzanotte del giorno scelto. Non si elenca: l'app lo legge una lettera alla volta, e le regole lo lasciano leggere all'altra persona solo da `apreIl` in poi (chi l'ha scritta può sempre rileggerla).
 
-Storage: le foto stanno in `viaggi/…`, `rullino/…` e `storia/…`, in due versioni: grande (2048 px) e piccola (`_s`, 640 px).
+Storage: le foto stanno in `viaggi/…`, `rullino/…` e `storia/…`, in due versioni: grande (2048 px) e piccola (`_s`, 640 px). Le figure ritagliate stanno in `figure/…`, in una versione sola.
 
 ---
 

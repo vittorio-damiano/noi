@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import { state } from './store.js';
-import { caricaFoto, caricaTante, eliminaFoto } from './photos.js';
+import { caricaFigura, caricaFoto, caricaTante, eliminaFoto } from './photos.js';
 import { creaCopia, salvaFile } from './backup.js';
 
 const APP = 'My&Vi';
@@ -61,6 +61,8 @@ function periodo(dal, al) {
   return `${fmt(dal, LUNGA)} – ${fmt(al, LUNGA)}`;
 }
 const quando = (dal) => cap(fmt(dal, { month: 'long', year: 'numeric' }));
+// piccole cose da ricordare solo su questo telefono (in navigazione privata può non funzionare: pazienza)
+const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} return null; };
 const giornoLabel = (s) => cap(fmt(s, { weekday: 'long', day: 'numeric', month: 'long' }));
 const paragrafi = (t) => String(t || '').trim().split(/\n\s*\n/).map((p) => `<p>${esc(p)}</p>`).join('');
 const safeUrl = (u) => { u = String(u || '').trim(); return /^https?:\/\//i.test(u) ? u : u ? `https://${u}` : ''; };
@@ -167,6 +169,7 @@ function render() {
   document.title = r.view === 'viaggio' ? `${trovaViaggio(r.id)?.citta ?? 'Viaggio'} · ${APP}` : r.view === 'lettera' ? `Lettera · ${APP}` : APP;
   if (r.view === 'login') bindLogin();
   aggiornaTopbar(r);
+  if (r.view === 'home') preparaTendina(); else togliTendina();
 }
 
 const TITOLI = { home: APP, viaggi: 'Viaggi', storia: 'La nostra storia', insieme: 'Insieme', lettere: 'Lettere', lettera: 'Lettera' };
@@ -379,6 +382,18 @@ function coverCard(v, { eager = false } = {}) {
     </a>`;
 }
 
+// Tutte le foto con il loro luogo e la loro data
+function fotoRicordi() {
+  const pool = [];
+  state.viaggi.forEach((v) => v.copertina && pool.push({ foto: v.copertina, data: periodo(v.dal, v.al), testo: v.citta, href: `#/viaggi/${v.id}` }));
+  state.blocchi.forEach((b) => {
+    const v = trovaViaggio(b.viaggio);
+    (b.foto || []).forEach((f) => v && pool.push({ foto: f, data: [v.citta, quando(v.dal)].filter(Boolean).join(' · '), testo: b.didascalia || v.citta, href: `#/viaggi/${v.id}` }));
+  });
+  state.storia.forEach((s) => s.foto && pool.push({ foto: s.foto, data: fmt(s.data, LUNGA), testo: s.titolo, href: '#/storia' }));
+  return pool;
+}
+
 // Un ricordo per la Home: un anniversario se c'è, altrimenti una foto scelta a caso (la stessa per tutto il giorno)
 function ricordoDelGiorno() {
   const oggi = new Date();
@@ -398,18 +413,13 @@ function ricordoDelGiorno() {
     const n = !s.soloMese && vicino(s.data);
     if (n) return { etichetta: anni(n), foto: s.foto, data: fmt(s.data, LUNGA), testo: s.titolo, href: '#/storia' };
   }
-  const pool = [];
-  state.viaggi.forEach((v) => v.copertina && pool.push({ foto: v.copertina, data: periodo(v.dal, v.al), testo: v.citta, href: `#/viaggi/${v.id}` }));
-  state.blocchi.forEach((b) => {
-    const v = trovaViaggio(b.viaggio);
-    (b.foto || []).forEach((f) => v && pool.push({ foto: f, data: [v.citta, quando(v.dal)].filter(Boolean).join(' · '), testo: b.didascalia || v.citta, href: `#/viaggi/${v.id}` }));
-  });
-  state.storia.forEach((s) => s.foto && pool.push({ foto: s.foto, data: fmt(s.data, LUNGA), testo: s.titolo, href: '#/storia' }));
+  const pool = fotoRicordi();
   if (!pool.length) return null;
   const seme = [...iso(oggi)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
   return { etichetta: 'Il ricordo di oggi', ...pool[seme % pool.length] };
 }
 
+const fotoLarga = (f) => f.h / f.w < 0.75; // due persone fianco a fianco
 function viewHome() {
   const oggi = new Date();
   const nome = nomeDi(store.uid());
@@ -418,20 +428,23 @@ function viewHome() {
   const prossimo = viaggiFuturi()[0];
   const ric = ricordoDelGiorno();
   const giorni = inizio ? giorniTra(inizio, iso(oggi)) : 0;
+  const data = (month) => cap(oggi.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month }));
+  const lunga = state.coppia?.figura?.url && (state.coppia.figura.intera || !fotoLarga(state.coppia.figura)) && data('long').length > 19; // accanto a una foto alta non ci sta: "Mercoledì 30 set"
   return `
     <section class="page home">
+      ${fotoTendina().length ? `<button class="linguetta${ls('tendina-usata') ? '' : ' invito'}" data-action="tendina" aria-label="Abbassa la tendina: una vostra foto a sorpresa"><i></i></button>` : ''}
       <header class="head-row">
         <div>
-          <p class="kicker">${esc(cap(oggi.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })))}</p>
+          <p class="kicker">${esc(data(lunga ? 'short' : 'long'))}</p>
           <h1 class="display brand">${brand}</h1>
         </div>
         <button class="avatar-btn" data-action="settings" aria-label="Il tuo profilo e le impostazioni">${nome ? esc(nome.trim().charAt(0).toUpperCase()) : ico.persona}</button>
       </header>
-      ${state.mode === 'demo' ? '<span class="demo-note">Modalità dimostrativa · contenuti inventati</span>' : `<p class="hello">${nome ? `Ciao ${esc(nome)}` : ''}</p>`}
+      <p class="hello">${nome ? `Ciao ${esc(nome)}` : ''}</p>
 
       ${heroHome()}
 
-      ${lettereHome()}
+      ${sezioneLettere()}
 
       ${ric ? `
         <h2 class="section-label">${esc(ric.etichetta)}</h2>
@@ -446,8 +459,6 @@ function viewHome() {
       ${prossimo ? `<h2 class="section-label">Prossimo viaggio</h2>${coverCard(prossimo)}` : ''}
 
       ${prossimaAvventura()}
-
-      ${invitoLettere()}
 
       ${ultimo ? `<h2 class="section-label">Ultimo viaggio</h2>${coverCard(ultimo)}` : ''}
 
@@ -484,7 +495,7 @@ function heroHome() {
   }
   const giorni = Math.max(0, Math.round((o0 - a) / 864e5));
   const { y, m, d } = durata(a, o0);
-  const parti = [y && `${y} ${y === 1 ? 'anno' : 'anni'}`, m && `${m} ${m === 1 ? 'mese' : 'mesi'}`, d && `${d} ${d === 1 ? 'giorno' : 'giorni'}`].filter(Boolean);
+  const parti = [y && `${y}\u00a0${y === 1 ? 'anno' : 'anni'}`, m && `${m}\u00a0${m === 1 ? 'mese' : 'mesi'}`, d && `${d}\u00a0${d === 1 ? 'giorno' : 'giorni'}`].filter(Boolean); // numero e parola non si separano mai
   const prossimo = new Date(o0.getFullYear(), a.getMonth(), a.getDate());
   if (prossimo < o0) prossimo.setFullYear(o0.getFullYear() + 1);
   const mancano = Math.round((prossimo - o0) / 864e5);
@@ -492,7 +503,9 @@ function heroHome() {
   const nota = mancano === 0
     ? `Oggi è il vostro anniversario · ${anni} ${anni === 1 ? 'anno' : 'anni'} insieme`
     : mancano === 1 ? 'Domani è il vostro anniversario' : `${mancano} giorni al vostro ${anni}° anniversario`;
+  const due = c.figura?.url ? c.figura : null; // voi due ritagliati: stanno sullo sfondo e sbucano da dietro la scheda
   return `
+    ${due ? `<div class="dietro${due.intera ? ' intera' : fotoLarga(due) ? ' larga' : ''}" style="--alta:${due.w && due.h ? (due.h / due.w).toFixed(3) : 1};--testa:${Number(due.testa) || 0.5}" aria-hidden="true"><img src="${esc(due.url)}" alt=""></div>` : ''}
     <button class="hero-home${c.foto ? ' con-foto' : ''}${mancano === 0 ? ' festa' : ''}" data-action="settings" aria-label="Giorni insieme: ${giorni}. Tocca per cambiare data o foto">
       ${c.foto ? photo(c.foto, 'Noi due', { cls: 'hh-foto', eager: true }) : ''}
       <span class="hh-text">
@@ -710,6 +723,7 @@ function viewStoria() {
 
 /* ───────── Insieme ───────── */
 function viewInsieme() {
+  preparaFacce();
   const liste = listeAttuali();
   const ids = new Set(liste.map((l) => l.id));
   const tutte = state.voci.filter((x) => ids.has(x.lista));
@@ -787,8 +801,12 @@ function testoDi(l) {
   return t;
 }
 
-// la busta disegnata: lembo, sigillo con la &, francobollo con i giorni che mancano
-function busta(l, { azione = '' } = {}) {
+// la persona ritagliata che spunta dalle sue lettere (si sceglie nelle Impostazioni)
+const figuraDi = (u) => { const f = state.membri?.[u]?.figura; return f?.url ? f : null; };
+
+// la busta disegnata: lembo, sigillo con la &, francobollo con i giorni che mancano; dentro, chi l'ha scritta
+function busta(l, { azione = '', figura = null } = {}) {
+  if (!l) return '<div class="busta"><span class="b-foglio"></span><span class="b-tasca"></span><span class="b-lembo"><i></i></span><span class="b-sigillo">&amp;</span></div>';
   const m = mia(l);
   const ok = apribile(l);
   const nome = nomeDi(l.autore);
@@ -803,6 +821,7 @@ function busta(l, { azione = '' } = {}) {
   return `
     <${tag} class="busta${ok && !m && !l.aperta ? ' pronta' : ''}" ${azione}>
       <span class="b-foglio"></span>
+      ${figura ? `<span class="b-figura" style="--testa:${Number(figura.testa) || 0.5};--alta:${figura.w && figura.h ? (figura.h / figura.w).toFixed(3) : 1.1}"><span><img src="${esc(figura.url)}" alt=""></span></span><span class="b-ombra"></span>` : ''}
       <span class="b-tasca"></span>
       <span class="b-lembo"><i></i></span>
       <span class="b-sigillo">&amp;</span>
@@ -812,44 +831,41 @@ function busta(l, { azione = '' } = {}) {
 }
 const bustaMini = (aperta) => `<svg class="lr-busta" viewBox="0 0 52 36" aria-hidden="true"><rect class="c" x="1" y="1" width="50" height="34" rx="5"/><path class="l" d="M2.5 3.5 26 21 49.5 3.5"/>${aperta ? '' : '<circle class="s" cx="26" cy="20.5" r="5.5"/>'}</svg>`;
 
-// in Home, in alto: la lettera per te più vicina (prima quelle già pronte da aprire).
-// Quelle che si aprono tra più di due mesi stanno nella scheda piccola più in basso.
-const ATTESA_IN_VISTA = 60;
 const lettereInArrivo = () => lettereOrdinate().filter((l) => !mia(l) && (!apribile(l) || !l.aperta));
-function bustaInHome() {
-  const arrivo = lettereInArrivo();
-  return arrivo.find(apribile) || arrivo.find((l) => fraGiorni(l.apre) <= ATTESA_IN_VISTA) || null;
-}
-function lettereHome() {
-  const l = bustaInHome();
-  if (!l) return '';
-  const arrivo = lettereInArrivo();
-  const pronte = arrivo.filter(apribile);
-  const altre = arrivo.length - 1;
-  const label = pronte.length ? 'È arrivata una lettera' : 'Una lettera per te';
-  const descr = `${label}${l.busta ? `: ${l.busta}` : ''}. ${apribile(l) ? 'Si può aprire.' : `Si apre ${fraQuanto(l.apre)}.`}`;
-  return `
-    <h2 class="section-label">${label}</h2>
-    <a class="busta-link" href="#/lettere/${esc(l.id)}" aria-label="${esc(descr)}">${busta(l)}</a>
-    <a class="busta-altre" href="#/lettere">${altre > 0 ? `E ${altre === 1 ? 'un’altra lettera' : `altre ${altre} lettere`} in arrivo` : 'Tutte le lettere'}${ico.avanti}</a>`;
-}
 
-// in Home, più in basso: l'ingresso alle lettere (se non c'è già la busta in alto)
-function invitoLettere() {
-  if (bustaInHome()) return '';
-  const perMe = lettereInArrivo()[0];
-  const mie = lettereOrdinate().filter((l) => mia(l) && !apribile(l));
-  const altro = altroNome();
-  const [sopra, testo] = perMe ? ['Per te', `Una lettera si apre ${fraQuanto(perMe.apre)}`]
-    : mie.length ? ['Sigillata', `La tua lettera si apre ${fraQuanto(mie[0].apre)}`]
-    : ['Da aprire in un giorno scelto', `Scrivi qualcosa che ${altro ? esc(altro) : 'l’altra metà'} leggerà più avanti`];
+// in Home, sempre allo stesso posto (subito sotto i giorni insieme) e sempre con le stesse tre cose:
+// a che punto siamo, scriverne una, vederle tutte. Dietro la busta è affacciata l'altra persona.
+function sezioneLettere() {
+  const nome = altroNome();
+  const perMe = lettereInArrivo();
+  const l = perMe.find(apribile) || perMe[0] || lettereOrdinate().find((x) => mia(x) && !apribile(x)) || null;
+  const pronta = !!l && !mia(l) && apribile(l);
+  const titolo = !l ? 'Nessuna lettera'
+    : mia(l) ? `La tua lettera${nome ? ` per ${nome}` : ''}`
+    : pronta ? `È arrivata una lettera${nome ? ` da ${nome}` : ''}` : `Una lettera${nome ? ` da ${nome}` : ' per te'}`;
+  const sotto = !l ? `Scrivine una${nome ? ` a ${nome}` : ''} e scegli quando si aprirà`
+    : pronta ? l.busta || 'Puoi aprirla adesso' : `Si apre ${fraQuanto(l.apre)}`;
+  const figura = figuraDi(Object.keys(state.membri || {}).find((u) => u !== store.uid()));
+  const n = state.lettere.length;
+  const dentro = `
+      <span class="lc-testo">
+        <span class="lc-titolo">${esc(titolo)}</span>
+        <span class="lc-sotto">${esc(sotto)}</span>
+        ${pronta ? '<span class="lc-apri">Aprila</span>' : ''}
+      </span>
+      <span class="lc-busta">
+        ${figura ? `<span class="lc-figura" style="--testa:${Number(figura.testa) || 0.5}"><img src="${esc(figura.url)}" alt=""></span>` : ''}
+        <span class="lc-scala">${busta(l)}</span>
+      </span>`;
   return `
-    <h2 class="section-label">Lettere a tempo</h2>
-    <a class="next-card lettere-card" href="#/lettere">
-      ${bustaMini(false)}
-      <span class="nc-body"><span class="nc-list">${sopra}</span><span class="nc-text">${testo}</span></span>
-      <span class="nc-go">${ico.avanti}</span>
-    </a>`;
+    <h2 class="section-label">Lettere</h2>
+    <div class="lettere-casa">
+      ${l ? `<a class="lc-su" href="#/lettere/${esc(l.id)}">${dentro}</a>` : `<button class="lc-su" type="button" data-action="lettera-new">${dentro}</button>`}
+      <div class="lc-azioni">
+        <button type="button" data-action="lettera-new">${ico.pencil}Scrivi</button>
+        <a href="#/lettere">${ico.busta}Tutte${n ? ` (${n})` : ''}</a>
+      </div>
+    </div>`;
 }
 
 function rigaLettera(l) {
@@ -926,7 +942,7 @@ function viewLettera({ id }) {
       <section class="lettera-pagina">
         ${indietro}
         <div class="busta-palco">
-          ${busta(l, { azione: `data-action="lettera-apri" data-id="${esc(l.id)}" aria-label="Apri la lettera"` })}
+          ${busta(l, { azione: `data-action="lettera-apri" data-id="${esc(l.id)}" aria-label="Apri la lettera"`, figura: figuraDi(l.autore) })}
           <p class="lp-kicker">${nome ? `Da ${esc(nome)}` : 'Per te'}</p>
           <h1 class="lp-titolo">${esc(titolo)}</h1>
           <button class="btn-apri" type="button" data-action="lettera-apri" data-id="${esc(l.id)}">Apri la lettera</button>
@@ -942,43 +958,48 @@ function viewLettera({ id }) {
   const rivela = daRivelare === l.id;
   if (rivela) setTimeout(() => { if (daRivelare === l.id) daRivelare = null; }, 0);
   const aperta = l.aperta || appenaAperte.has(l.id);
+  const figura = m ? null : figuraDi(l.autore); // chi scrive resta con te mentre leggi
   const nota = m
     ? aperta ? `${altroNome() ? esc(altroNome()) : 'L’altra persona'} l’ha aperta${ms(l.aperta) ? ` il ${esc(giornoTs(l.aperta))}` : ''}.`
       : apribile(l) ? 'È pronta: aspetta solo di essere aperta.' : `Si apre ${fraQuanto(l.apre)}, ${esc(giornoIntero(l.apre))}. Fino ad allora puoi ancora cambiarla.`
     : ms(l.aperta) ? `Aperta il ${esc(giornoTs(l.aperta))}.` : `Si può aprire dal ${esc(fmt(l.apre, LUNGA))}.`;
   return `
-    <section class="lettera-pagina">
+    <section class="lettera-pagina aperta${figura ? ' con-figura' : ''}${rivela ? ' appena' : ''}">
       ${indietro}
       ${m && !aperta ? `<button class="edit-btn glass" data-action="lettera-edit" data-id="${esc(l.id)}">Modifica</button>` : ''}
-      <p class="lp-kicker lp-sopra">${m ? (altroNome() ? `Per ${esc(altroNome())}` : 'La tua lettera') : nome ? `Da ${esc(nome)}` : 'Per te'}</p>
-      <article class="foglio${rivela ? ' appena' : ''}">
-        ${ms(l.creato) ? `<p class="f-data">${esc(giornoTs(l.creato))}</p>` : ''}
-        ${l.busta ? `<h1 class="f-titolo">${esc(l.busta)}</h1>` : ''}
-        <div class="f-testo">${corpo}</div>
-        ${nome ? `<p class="f-firma">${esc(nome)}</p>` : ''}
+      ${figura ? `<div class="lt-figura"><img src="${esc((figura.pura || figura).url)}" alt=""></div>` : ''}
+      <article class="lt">
+        <header class="lt-testa">
+          ${m ? `<p class="lt-kicker">${altroNome() ? `Per ${esc(altroNome())}` : 'La tua lettera'}</p>` : ''}
+          ${l.busta ? `<h1 class="lt-titolo" style="--parola:${Math.max(l.busta.length > 30 ? 11 : 0, ...l.busta.split(/\s+/).map((p) => p.length))}">${esc(l.busta)}</h1>` : ''}
+          ${ms(l.creato) ? `<p class="lt-data">${esc(giornoTs(l.creato))}</p>` : ''}
+        </header>
+        <div class="lt-testo">${corpo}</div>
+        ${nome ? `<p class="lt-firma">${esc(nome)}</p>` : ''}
       </article>
       <p class="lp-meta">${nota}</p>
       ${m && !aperta ? `<button class="btn-danger lp-elimina" type="button" data-action="lettera-del" data-id="${esc(l.id)}">Elimina la lettera</button>` : ''}
     </section>`;
 }
 
-// l'apertura: il sigillo salta, il lembo si alza, il foglio esce dalla busta
+// l'apertura: il sigillo salta, il lembo si alza, il foglio esce dalla busta e chi l'ha scritta spunta fuori
 async function apriLettera(id) {
   const l = trovaLettera(id);
   if (!l || !apribile(l) || mia(l)) return;
   const b = app.querySelector('.busta-palco .busta');
   if (b?.classList.contains('si-apre')) return;
   testoDi(l);
-  ui.holdUntil = Date.now() + 2400;
+  const durata = b?.querySelector('.b-figura') ? 2700 : 1350; // con la figura serve il tempo di guardarla
+  ui.holdUntil = Date.now() + durata + 1050;
   if (b && !reduceMotion) {
     b.classList.add('si-apre');
     setTimeout(() => coriandoli(b.querySelector('.b-sigillo')), 180);
-    await new Promise((r) => setTimeout(r, 1350));
+    await new Promise((r) => setTimeout(r, durata));
   }
   appenaAperte.add(id);
   daRivelare = id;
   if (!l.aperta) store.update('lettere', id, { aperta: store.stamp() });
-  ui.holdUntil = Date.now() + 900; // lascia finire la comparsa del foglio
+  ui.holdUntil = Date.now() + (durata > 1350 ? 1700 : 900); // lascia finire la comparsa delle parole
   transition('forward', () => { render(); scrollTo(0, 0); });
 }
 
@@ -1686,15 +1707,28 @@ function eliminaLista(id) {
 /* ───────── impostazioni e aggiunta rapida ───────── */
 function openSettings() {
   const u = store.uid();
+  const altro = Object.keys(state.membri || {}).find((x) => x !== u);
+  const due = [u, altro].filter(Boolean);
   openSheet({
     title: 'Impostazioni',
     form: { id: 'setForm', label: 'Salva' },
-    sub: state.mode === 'demo' ? 'Modalità dimostrativa: le modifiche non vengono salvate.' : state.user?.email || '',
+    sub: state.user?.email || '',
     body: `
       <form class="form" id="setForm">
         ${field('Il tuo nome', inp('nome', nomeDi(u), 'placeholder="Come ti chiami?" autocapitalize="words"'))}
         ${field('Insieme dal', inp('inizio', state.coppia?.inizio, 'type="date"'))}
         <div class="field"><span>Una vostra foto per la Home</span><div class="picker" id="homePicker"></div></div>
+        <div class="field"><span>Voi due sulla scheda dei giorni</span><div class="picker figura-coppia" id="duePicker"></div>
+          <p class="hint">Una foto di voi due ritagliata, accanto al titolo: a mezzo busto sbucate da dietro la scheda, a figura intera ci state sopra.</p>
+        </div>
+        <div class="field"><span>Le vostre facce nei coriandoli</span><div class="picker figura-coppia" id="faccePicker"></div>
+          <p class="hint">Volano tra i coriandoli quando in Insieme segnate una cosa fatta. Meglio una immagine per ciascuno, solo il viso, già ritagliato.</p>
+        </div>
+        <div class="field"><span>Chi spunta dalle lettere</span>
+          <div class="figure-due">${due.map((x) => `<div><small>${esc(nomeDi(x) || (x === u ? 'Tu' : 'L’altra persona'))}</small><div class="picker" data-figura="${esc(x)}"></div></div>`).join('')}</div>
+          <p class="hint">${altro && nomeDi(altro) ? `Tu vedi ${esc(nomeDi(altro))}, ${esc(nomeDi(altro))} vede te` : 'Ognuno vede l’altra persona'}: sempre in Home, dietro la busta, e più in grande quando si apre una lettera.</p>
+          <p class="hint">Servono foto già ritagliate: in Foto tieni premuto sulla persona, poi Condividi e Salva immagine.</p>
+        </div>
       </form>
       <div class="backup-box">
         <p class="backup-title">Copia di sicurezza</p>
@@ -1705,6 +1739,9 @@ function openSettings() {
     onMount(el) {
       const form = el.querySelector('#setForm');
       const pk = picker(el.querySelector('#homePicker'), [state.coppia?.foto], { multiple: false });
+      const pd = picker(el.querySelector('#duePicker'), [state.coppia?.figura], { multiple: false });
+      const pf = picker(el.querySelector('#faccePicker'), state.coppia?.facce || []);
+      const figure = due.map((x) => [x, picker(el.querySelector(`[data-figura="${CSS.escape(x)}"]`), [figuraDi(x)], { multiple: false })]);
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const d = valori(form);
@@ -1713,13 +1750,24 @@ function openSettings() {
           let foto = pk.items[0]?.f || null;
           const file = pk.nuovi()[0];
           if (file) foto = await caricaFoto(file, 'home', (x) => b.set(`Carico la foto · ${percent(x)}`));
-          pk.rimossi().forEach(eliminaFoto);
-          store.set('config', 'membri', { [u]: { nome: d.nome || '' } });
-          store.set('config', 'coppia', { inizio: d.inizio || '', foto });
+          let figura = pd.items[0]?.f || null;
+          const coppia = pd.nuovi()[0];
+          if (coppia) figura = await caricaFigura(coppia, (x) => b.set(`Carico la foto di voi due · ${percent(x)}`), { bordo: 0 });
+          const facce = [];
+          for (const it of pf.items) facce.push(it.f || await caricaFigura(it.file, (x) => b.set(`Carico le facce · ${percent(x)}`), { bordo: 9, largo: 260, pura: false }));
+          const membri = { [u]: { nome: d.nome || '' } };
+          for (const [x, p] of figure) {
+            const nuova = p.nuovi()[0];
+            if (nuova) membri[x] = { ...membri[x], figura: await caricaFigura(nuova, (y) => b.set(`Carico la figura · ${percent(y)}`)) };
+            else if (p.rimossi().length) membri[x] = { ...membri[x], figura: null };
+          }
+          [pk, pd, pf, ...figure.map(([, p]) => p)].forEach((p) => p.rimossi().forEach(eliminaFoto));
+          store.set('config', 'membri', membri);
+          store.set('config', 'coppia', { inizio: d.inizio || '', foto, figura, facce });
           closeSheet();
         } catch (ex) {
           console.error(ex);
-          toast('La foto non si è caricata, riprova');
+          toast(ex?.code === 'sfondo' ? ex.message : 'La foto non si è caricata, riprova');
           b.done();
         }
       });
@@ -1853,8 +1901,139 @@ addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeLightbox();
     return;
   }
-  if (e.key === 'Escape') closeSheet();
+  if (e.key === 'Escape') { closeSheet(); chiudiTendina(); }
 });
+
+/* ───────── la tendina ─────────
+   In Home si tira giù la pagina (o si tocca la linguetta in alto) e scende un telo con una vostra foto, ogni volta diversa:
+   una foto non torna finché non sono passate tutte le altre. */
+const tendina = document.getElementById('tendina');
+const tdPanno = tendina.querySelector('.td-panno');
+const tdImg = tdPanno.querySelector('img');
+const tdTesto = tdPanno.querySelector('.td-testo');
+const tdFondo = tendina.querySelector('.td-fondo');
+const tdChiave = (x) => x.foto.path || x.foto.url;
+let tdFoto = null, tdH = 0, tdY = 0, tdAperta = false, tdGesto = null, tdTimer;
+
+function fotoTendina() {
+  const tutte = fotoRicordi();
+  state.rullino.forEach((r) => {
+    const v = trovaViaggio(r.viaggio);
+    if (v && r.foto) tutte.push({ foto: r.foto, data: quando(v.dal), testo: v.citta, href: `#/viaggi/${v.id}` });
+  });
+  if (state.coppia?.foto) tutte.push({ foto: state.coppia.foto, data: '', testo: 'Noi due', href: '' });
+  const viste = new Set();
+  return tutte.filter((x) => x.foto?.url && !viste.has(tdChiave(x)) && viste.add(tdChiave(x)));
+}
+// sceglie la prossima e comincia a scaricarla, così è già pronta quando si tira
+function preparaTendina() {
+  if (!tendina.hidden) return;
+  const tutte = fotoTendina();
+  if (tdFoto && tutte.some((x) => tdChiave(x) === tdChiave(tdFoto))) return;
+  tdFoto = null;
+  if (!tutte.length) return;
+  let viste = [];
+  try { viste = JSON.parse(ls('tendina-viste')) || []; } catch {}
+  let nuove = tutte.filter((x) => !viste.includes(tdChiave(x)));
+  if (!nuove.length) { // finite: si ricomincia, ma non dall'ultima vista
+    const ultima = viste[viste.length - 1];
+    ls('tendina-viste', '[]');
+    nuove = tutte.length > 1 ? tutte.filter((x) => tdChiave(x) !== ultima) : tutte;
+  }
+  tdFoto = nuove[Math.floor(Math.random() * nuove.length)];
+  tdImg.src = tdFoto.foto.url;
+  tdImg.parentElement.style.backgroundImage = tdFoto.foto.thumb ? `url("${tdFoto.foto.thumb}")` : '';
+  tdTesto.innerHTML = `<b>${esc(tdFoto.testo || '')}</b>${tdFoto.data ? `<small>${esc(tdFoto.data)}</small>` : ''}`;
+  if (tdFoto.href) tdTesto.setAttribute('href', tdFoto.href); else tdTesto.removeAttribute('href');
+}
+function posizionaTendina(y) {
+  tdY = y;
+  tdPanno.style.transform = `translate3d(0, ${y - tdH - 2}px, 0)`;
+  tdImg.parentElement.style.transform = `translate3d(0, ${(tdH - y) * 0.45}px, 0)`; // la foto scende più piano del telo
+  tdFondo.style.opacity = tdH ? y / tdH : 0;
+}
+function mostraTendina() {
+  clearTimeout(tdTimer);
+  const { w, h } = tdFoto.foto;
+  const largo = Math.min(innerWidth, 720);
+  const spazio = tabbar.getBoundingClientRect().top - 12; // la barra in basso resta sempre visibile
+  tdH = Math.round(Math.min(spazio, Math.max(innerHeight * 0.56, w && h ? (largo * h) / w : spazio)));
+  tdPanno.style.height = `${tdH}px`;
+  tendina.hidden = false;
+  tendina.classList.remove('scorre');
+  posizionaTendina(0);
+  tdPanno.getBoundingClientRect();
+}
+function apriTendina() {
+  if (!tdFoto) return;
+  if (tendina.hidden) mostraTendina();
+  tendina.classList.add('scorre');
+  posizionaTendina(tdH);
+  if (tdAperta) return;
+  tdAperta = true;
+  ls('tendina-usata', '1');
+  app.querySelector('.linguetta')?.classList.remove('invito');
+  let viste = [];
+  try { viste = JSON.parse(ls('tendina-viste')) || []; } catch {}
+  ls('tendina-viste', JSON.stringify([...viste, tdChiave(tdFoto)].slice(-2000)));
+}
+function chiudiTendina() {
+  if (tendina.hidden) return;
+  const vista = tdAperta;
+  tdAperta = false;
+  tendina.classList.add('scorre');
+  posizionaTendina(0);
+  clearTimeout(tdTimer);
+  tdTimer = setTimeout(() => {
+    tendina.hidden = true;
+    if (vista) { tdFoto = null; preparaTendina(); }
+  }, 480);
+}
+tdFondo.addEventListener('click', chiudiTendina);
+tdPanno.querySelector('.td-lembo').addEventListener('click', chiudiTendina);
+// toccando il titolo si va a quel viaggio: il telo sparisce insieme alla Home, nel cambio di pagina
+function togliTendina() {
+  if (tendina.hidden) return;
+  clearTimeout(tdTimer);
+  tendina.hidden = true;
+  if (tdAperta) tdFoto = null;
+  tdAperta = false;
+  tdGesto = null;
+}
+
+document.addEventListener('touchstart', (e) => {
+  tdGesto = null;
+  if (e.touches.length !== 1 || !sheet.hidden || !lb.hidden) return;
+  const pronta = document.body.dataset.view === 'home' && tdFoto && tendina.hidden && scrollY <= 0;
+  if (!tdAperta && !pronta) return;
+  const t = e.touches[0];
+  tdGesto = { x: t.clientX, y: t.clientY, da: tdAperta ? tdH : 0, ultimo: t.clientY, quando: e.timeStamp, v: 0, deciso: false };
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  const g = tdGesto;
+  if (!g) return;
+  const t = e.touches[0];
+  const dy = t.clientY - g.y;
+  if (!g.deciso) {
+    // verso l'alto o di lato è uno scorrimento normale: non si tocca
+    if (!tdAperta && (dy <= 0 || Math.abs(t.clientX - g.x) > dy || !e.cancelable)) { tdGesto = null; return; }
+    if (tdAperta && Math.abs(dy) < 5) { e.preventDefault(); return; }
+    g.deciso = true;
+    if (!tdAperta) mostraTendina();
+    tendina.classList.remove('scorre');
+  }
+  if (e.cancelable) e.preventDefault();
+  const dt = e.timeStamp - g.quando;
+  if (dt > 0) { g.v = (t.clientY - g.ultimo) / dt; g.ultimo = t.clientY; g.quando = e.timeStamp; }
+  posizionaTendina(Math.max(0, Math.min(tdH, g.da + dy * (tdAperta ? 1 : 1.3))));
+}, { passive: false });
+['touchend', 'touchcancel'].forEach((tipo) => document.addEventListener(tipo, () => {
+  const g = tdGesto;
+  tdGesto = null;
+  if (!g?.deciso) return;
+  const resta = tdAperta ? tdY > tdH * 0.85 && g.v > -0.35 : tdY > 130 || g.v > 0.6;
+  if (resta) apriTendina(); else chiudiTendina();
+}, { passive: true }));
 
 /* ───────── piccole gioie ───────── */
 function coriandoli(origine) {
@@ -1875,6 +2054,91 @@ function coriandoli(origine) {
       { transform: `translate(calc(-50% + ${Math.cos(ang) * dist}px), calc(-50% + ${Math.sin(ang) * dist - 24}px)) rotate(${Math.random() * 540}deg) scale(.5)`, opacity: 0 },
     ], { duration: 650 + Math.random() * 300, easing: 'cubic-bezier(.2, .8, .2, 1)' }).finished.then(() => p.remove());
   }
+}
+
+// quando si segna una cosa fatta: coriandoli a tutto schermo, con le vostre facce in mezzo (Impostazioni → Le vostre facce)
+const facceVive = new Map(); // url → immagine già scaricata, così la festa parte subito
+function preparaFacce() {
+  (state.coppia?.facce || []).forEach((f) => {
+    if (!f?.url || facceVive.has(f.url)) return;
+    const img = new Image();
+    img.src = f.url;
+    facceVive.set(f.url, img);
+  });
+}
+function festeggia(origine) {
+  if (reduceMotion || !origine) return;
+  const r = origine.getBoundingClientRect();
+  const x0 = r.left + r.width / 2, y0 = r.top + r.height / 2;
+  const L = innerWidth, A = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+  const tela = document.createElement('canvas');
+  tela.className = 'festa-tela';
+  tela.width = L * dpr;
+  tela.height = A * dpr;
+  document.body.appendChild(tela);
+  const c = tela.getContext('2d');
+  const tra = (a, b) => a + Math.random() * (b - a);
+  const colori = ['#ef4f37', '#ffd36e', '#7c4dff', '#00a99a', '#ff8fb1', '#6fa8ef'];
+  // la spinta arriva sempre a riempire lo schermo, da qualsiasi punto parta la spunta
+  const su = Math.max(520, Math.min(1180, Math.sqrt(2 * 1050 * Math.max(180, y0 - A * 0.12))));
+  const pezzi = Array.from({ length: 84 }, (_, i) => ({
+    x: x0, y: y0, vx: tra(-0.5 * x0 - 40, (L - x0) * 1.15), vy: -tra(su * 0.45, su * 1.12), g: tra(900, 1200),
+    w: tra(6, 10), h: tra(9, 14), tondo: i % 4 === 0, colore: colori[i % colori.length],
+    a: tra(0, 6.3), va: tra(-7, 7), f: tra(0, 6.3), vf: tra(6, 13), quando: tra(0, 0.12),
+  }));
+  const vive = (state.coppia?.facce || []).map((f) => facceVive.get(f.url)).filter((img) => img?.naturalWidth);
+  const quante = vive.length ? Math.max(6, vive.length) : 0;
+  const posti = Array.from({ length: quante }, (_, i) => i).sort(() => Math.random() - 0.5);
+  for (let i = 0; i < quante; i++) {
+    const img = vive[i % vive.length];
+    const w = tra(58, 78) * (img.naturalWidth > img.naturalHeight ? 1.15 : 1);
+    // ognuna ha la sua fetta di schermo: non si coprono tra loro
+    const arrivo = L * ((posti[i] + 0.5) / quante) + tra(-14, 14);
+    pezzi.push({
+      img, x: x0, y: y0, vx: (arrivo - x0) / 0.95, vy: -su * (0.78 + 0.34 * ((i * 0.618) % 1)), g: 1000,
+      w, h: (w * img.naturalHeight) / img.naturalWidth, a: tra(-0.4, 0.4), va: tra(-1.6, 1.6), quando: 0.11 * i,
+    });
+  }
+  let prima = 0, t = 0;
+  const passo = (ora) => {
+    const dt = prima ? Math.min(0.5, (ora - prima) / 1000) : 0; // su un telefono lento saltano fotogrammi, non rallentano
+    prima = ora;
+    t += dt;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, L, A);
+    let restano = 0;
+    for (const p of pezzi) {
+      if (t < p.quando) { restano++; continue; }
+      for (let resta = dt; resta > 0; resta -= 0.02) {
+        const d = Math.min(0.02, resta);
+        p.vy = Math.min(p.vy + p.g * d, p.img ? 520 : 430); // cadono piano, come carta
+        p.vx *= 1 - 0.35 * d;
+        p.x += p.vx * d;
+        p.y += p.vy * d;
+      }
+      p.a += p.va * dt;
+      if (p.y - p.h > A && p.vy > 0) continue;
+      restano++;
+      const nasce = Math.min(1, (t - p.quando) / 0.16); // crescono uscendo dalla spunta
+      c.save();
+      c.translate(p.x, p.y);
+      c.rotate(p.a);
+      if (p.img) {
+        c.scale(nasce, nasce);
+        c.drawImage(p.img, -p.w / 2, -p.h / 2, p.w, p.h);
+      } else {
+        p.f += p.vf * dt;
+        c.scale(nasce, nasce * Math.cos(p.f));
+        c.fillStyle = p.colore;
+        if (p.tondo) { c.beginPath(); c.arc(0, 0, p.w / 2, 0, 6.3); c.fill(); } else c.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      }
+      c.restore();
+    }
+    if (restano && t < 5) requestAnimationFrame(passo);
+    else tela.remove();
+  };
+  requestAnimationFrame(passo);
+  setTimeout(() => tela.remove(), 7000);
 }
 
 /* ───────── messaggi ───────── */
@@ -1938,6 +2202,7 @@ const azioni = {
   },
   'voce-new': (el) => openVoceEditor({ lista: el.dataset.lista || 'dove' }),
   'voce-del': (el) => store.remove('voci', el.dataset.id),
+  tendina: apriTendina,
   'lista-new': () => openListaEditor(),
   'lista-edit': (el) => openListaEditor(listeAttuali().find((l) => l.id === el.dataset.id)),
   'lista-del': (el) => eliminaLista(el.dataset.id),
@@ -1954,7 +2219,7 @@ const azioni = {
     el.classList.toggle('done', fatto);
     el.classList.add('anim');
     el.setAttribute('aria-pressed', fatto);
-    if (fatto) coriandoli(el.querySelector('.check'));
+    if (fatto) festeggia(el.querySelector('.check'));
     ui.holdUntil = Date.now() + 450; // lascia finire l'animazione prima di ridisegnare
     store.update('voci', voce.id, { fatto });
   },
