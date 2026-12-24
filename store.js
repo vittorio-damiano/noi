@@ -147,7 +147,7 @@ async function demoAdapter() {
     authChecked: true, user: { uid: 'demo', email: '' }, ready: true,
   });
   // documenti che non si elencano ma si leggono uno alla volta, come su Firebase (il testo delle lettere)
-  const nascosti = { lettere_testi: structuredClone(d.lettere_testi || {}) };
+  const nascosti = { lettere_testi: structuredClone(d.lettere_testi || {}), scatti: structuredClone(d.scatti || {}) };
 
   const upsert = (col, id, data, merge) => {
     if (nascosti[col]) { nascosti[col][id] = { ...(merge ? nascosti[col][id] : {}), ...data }; return; }

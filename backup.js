@@ -116,12 +116,13 @@ export async function creaCopia(state, onProgress) {
     f.file = foto.get(f.url);
     riferimenti.push(f);
   };
-  dati.viaggi.forEach((v) => segna(v.copertina));
+  dati.viaggi.forEach((v) => { segna(v.copertina); segna(v.copertina?.dietro); });
   dati.blocchi.forEach((b) => (b.foto || []).forEach(segna));
   dati.rullino.forEach((r) => segna(r.foto));
   dati.storia.forEach((s) => segna(s.foto));
   Object.values(dati.membri || {}).forEach((m) => { segna(m?.figura); segna(m?.figura?.pura); });
   segna(dati.coppia?.figura);
+  segna(dati.coppia?.continua);
   (dati.coppia?.facce || []).forEach(segna);
 
   const zip = new Zip();

@@ -133,7 +133,7 @@ body[data-view="viaggi"] .page { max-width: 1040px; }
 .cover-title {
   width: fit-content;
   margin: 0;
-  font: 400 clamp(44px, 12vw, 58px)/.95 var(--serif);
+  font: 400 min(clamp(44px, 12vw, 58px), calc((100vw - 84px) / var(--em, 1)))/.95 var(--serif);
   letter-spacing: -.025em;
 }
 .new-trip { margin-top: 18px; }
@@ -169,7 +169,7 @@ body[data-view="viaggio"] .tabbar, body[data-view="login"] .tabbar, body[data-vi
 .hero-title {
   width: fit-content;
   margin: 0 0 12px;
-  font: 400 clamp(64px, 19vw, 124px)/.9 var(--serif);
+  font: 400 min(clamp(64px, 19vw, 124px), calc((100vw - 44px) / var(--em, 1)))/.9 var(--serif); /* --em: la parola più lunga, perché non esca dallo schermo */
   letter-spacing: -.035em;
 }
 .hero-sub { margin: 0; max-width: 30ch; font: italic 19px/1.4 var(--serif); opacity: .93; }
@@ -802,6 +802,7 @@ html.locked, html.locked body { overflow: hidden; overscroll-behavior: none; }
   background: color-mix(in oklab, var(--fg) 7%, transparent); color: var(--fg);
   font-size: 15px;
 }
+.chip + .chip-sugg { align-self: flex-start; height: 38.5px; min-height: 0; padding-block: 0; }
 .chip-sugg:active { background: color-mix(in oklab, var(--accent) 22%, transparent); }
 
 /* il profilo in alto a destra: un cerchio con l'iniziale */
@@ -816,6 +817,21 @@ html.locked, html.locked body { overflow: hidden; overscroll-behavior: none; }
 }
 .avatar-btn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .avatar-btn:active { transform: scale(.92); }
+
+/* il + in alto, accanto al titolo */
+.piu-btn {
+  flex: none; width: 44px; height: 44px; margin-top: 4px; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: 50%;
+  background: var(--accent); color: var(--on-accent, #fff);
+  box-shadow: 0 6px 16px -8px color-mix(in oklab, var(--accent) 80%, #000);
+  transition: transform .2s var(--ease);
+}
+.piu-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.piu-btn:active { transform: scale(.92); }
+.piu-btn.chiaro { background: rgba(255, 255, 255, .55); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .6), 0 6px 16px -10px color-mix(in oklab, var(--accent) 80%, #000); }
+.piu-btn.chiaro svg { width: 20px; height: 20px; stroke-width: 2; stroke-linejoin: round; }
+.head-azioni { flex: none; display: flex; gap: 10px; margin-top: 4px; }
+.head-azioni > * { margin-top: 0; }
 
 /* "Modifica" / "Fine": solo testo colorato, come nelle app di sistema */
 .pill-btn {
@@ -840,7 +856,6 @@ html.locked, html.locked body { overflow: hidden; overscroll-behavior: none; }
   box-shadow: 0 26px 50px -30px rgba(160, 40, 30, .8);
   transition: transform .25s var(--ease);
 }
-.hero-home.con-foto { min-height: 340px; background: #222; }
 /* voi due ritagliati, sullo sfondo: sbucano da dietro la scheda, tra il titolo e il cerchio del profilo.
    --l larghezza, --v quanto è alta la finestra (gli ultimi 18px stanno sempre nascosti dietro la scheda) */
 .dietro { --l: min(196px, 48vw); --v: 127px; position: relative; height: 0; pointer-events: none; }
@@ -856,11 +871,6 @@ html.locked, html.locked body { overflow: hidden; overscroll-behavior: none; }
 .dietro.intera { --l: min(100vw - 244px, 172px); padding-top: max(0px, var(--l) * var(--alta) - 126px); }
 .dietro.intera img { left: auto; right: 48px; top: auto; bottom: -5px; } /* i 4px sopra la scheda, più uno: la ruota tocca */
 .home .head-row, .home .hello, .home .hero-home { position: relative; z-index: 1; }
-.hero-home .hh-foto { position: absolute; inset: 0; }
-.hero-home.con-foto::after {
-  content: ""; position: absolute; inset: 0;
-  background: linear-gradient(to top, rgba(0, 0, 0, .62), rgba(0, 0, 0, .12) 55%, rgba(0, 0, 0, 0) 75%);
-}
 .hh-text {
   position: relative; z-index: 1;
   display: flex; flex-direction: column; justify-content: flex-end; gap: 4px;
@@ -911,6 +921,10 @@ html.locked, html.locked body { overflow: hidden; overscroll-behavior: none; }
 .tb-title { max-width: 62vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 17px/1 var(--sans); color: var(--fg); }
 .tb-back { position: absolute; left: 6px; bottom: 3px; width: 40px; height: 40px; display: grid; place-items: center; color: var(--accent); }
 .tb-back svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.tb-piu { position: absolute; right: 8px; bottom: 1px; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border: 0; background: none; color: var(--accent); }
+.tb-piu svg { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; }
+.tb-piu:active { opacity: .5; }
+.tb-piu[hidden] { display: none; }
 body[data-view="login"] .topbar, body[data-view="splash"] .topbar { display: none; }
 
 /* la nostra storia: ogni momento è una scheda di vetro */
@@ -929,6 +943,113 @@ body[data-view="login"] .topbar, body[data-view="splash"] .topbar { display: non
 /* coriandoli quando si spunta qualcosa */
 .festa-tela { position: fixed; z-index: 80; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .coriandolo { position: fixed; z-index: 80; width: 7px; height: 11px; border-radius: 2px; pointer-events: none; }
+
+/* ───────── Apertura a scatti (vedi lo script in cima a index.html) ───────── */
+.avvio { --l: min(66vw, 280px); position: fixed; z-index: 300; inset: 0; overflow: hidden; }
+.av-velo { position: absolute; inset: 0; background: linear-gradient(#ffd9ca, #ffc3c4 60%, #ffb3cf); }
+.av-striscia {
+  position: absolute; left: 50%; top: 50%; display: grid; gap: 11px;
+  width: calc(var(--l) + 22px); margin-left: calc(var(--l) / -2 - 11px); padding: 11px; box-sizing: border-box;
+  background: #fffaf4; border-radius: 5px; box-shadow: 0 30px 60px -22px rgba(110, 20, 40, .55), 0 2px 6px rgba(110, 20, 40, .16);
+  transform-origin: 50% 0; transform: translateY(calc(var(--l) / -2 - 11px));
+}
+.av-c { position: relative; width: var(--l); height: var(--l); overflow: hidden; background: #211318; border-radius: 2px; }
+.av-c img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.av-c i { position: absolute; inset: 0; background: radial-gradient(circle at 50% 42%, #fff 30%, #fff3e6); opacity: 0; }
+.av-striscia p { display: grid; place-content: center; grid-auto-flow: column; height: 56px; margin: 0; font: 400 38px/1 var(--serif); letter-spacing: -.02em; color: #3d1220; }
+.av-striscia em { font-style: italic; color: #f0533a; }
+
+/* ───────── In fondo alla Storia: voi due, e "continua…" ───────── */
+.continua { position: relative; display: grid; justify-items: center; margin: 6px 0 0; }
+.continua::before { /* la linea del tempo prosegue, tratteggiata, fino a voi */
+  content: ""; position: absolute; left: 5px; top: -30px; bottom: 30%; width: 0; border-left: 2px dotted rgba(255, 211, 110, .75);
+}
+.continua p { position: relative; margin: 26px 0 14px; font: italic 400 clamp(42px, 12.5vw, 56px)/1 var(--serif); letter-spacing: -.02em; color: #fff; }
+.continua i { color: var(--accent); }
+.continua img { position: relative; display: block; width: min(84vw, 420px); height: auto; aspect-ratio: 1 / var(--rap); }
+.continua.da-sx img { justify-self: start; margin-left: -20px; }
+.continua.da-dx img { justify-self: end; margin-right: -20px; }
+.continua::after { /* ombra a terra: staccati dal pulsante, non restano sospesi */
+  content: ""; width: min(84vw, 420px); height: 16px; margin-top: -9px; background: radial-gradient(50% 50%, rgba(16, 8, 60, .5), transparent);
+}
+.continua.da-sx::after { justify-self: start; margin-left: -20px; } .continua.da-dx::after { justify-self: end; margin-right: -20px; }
+.continua + .add-row { margin-top: 20px; background: rgba(255, 255, 255, .13); border-color: rgba(255, 255, 255, .34); }
+.continua.attesa > *, .continua.attesa::after { opacity: 0; }
+.continua.arriva img, .continua.arriva::after { animation: ct-voi .9s var(--ease) both; }
+.continua.arriva p { animation: ct-scritta .7s .55s var(--ease) both; }
+.continua.arriva i { animation: ct-punto .3s both; }
+.continua.arriva i:nth-of-type(1) { animation-delay: 1.35s; } .continua.arriva i:nth-of-type(2) { animation-delay: 1.75s; } .continua.arriva i:nth-of-type(3) { animation-delay: 2.15s; }
+@keyframes ct-voi { from { opacity: 0; transform: translateX(-28px); } }
+@keyframes ct-scritta { from { opacity: 0; transform: translateY(12px); } }
+@keyframes ct-punto { from { opacity: 0; } }
+@media (min-width: 700px) { /* qui il bordo dello schermo è lontano: il lato tagliato sfuma */
+  .continua.da-sx img { margin-left: 0; -webkit-mask-image: linear-gradient(to right, transparent, #000 90px); mask-image: linear-gradient(to right, transparent, #000 90px); }
+  .continua.da-dx img { margin-right: 0; -webkit-mask-image: linear-gradient(to left, transparent, #000 90px); mask-image: linear-gradient(to left, transparent, #000 90px); }
+}
+
+/* ───────── Il nome del viaggio dietro di voi: foto, nome, persone ritagliate, poi sfumature e scritte ───────── */
+.profonda { --foto: max(var(--alta), calc(var(--largo) * var(--rap))); --cima: calc((var(--alta) - var(--foto)) / 2 + var(--foto) * var(--giu, 0)); overflow: hidden; }
+.hero.profonda { --largo: 100vw; --alta: min(84svh, 780px); }
+.hero-dietro {
+  position: absolute; left: 0; right: 0; margin: 0;
+  top: calc(var(--cima) + var(--foto) * var(--y) - var(--largo) * var(--corpo) * var(--su));
+  font: 400 calc(var(--largo) * var(--corpo))/.92 var(--serif); letter-spacing: -.03em;
+  text-align: center; white-space: nowrap; color: #fff; text-shadow: 0 4px 30px rgba(0, 0, 0, .28);
+}
+.hero-dietro span { display: block; }
+.hero-persone { pointer-events: none; }
+/* foto e persone combaciano: stessa misura, stesso posto */
+.profonda:not(.spenta) > .hero-persone, .profonda:not(.spenta) > .ph > img { position: absolute; left: 0; top: var(--cima); width: 100%; height: var(--foto); object-fit: cover; }
+/* la foto è scesa: sopra continua la sua cima capovolta e sfocata, e il bordo si scioglie lì dentro */
+.cielo { position: absolute; left: -24px; right: -24px; top: calc(var(--cima) - var(--foto)); height: calc(var(--foto) * 2); filter: blur(18px); }
+.cielo img { position: absolute; left: 0; bottom: 0; width: 100%; height: 50%; object-fit: cover; }
+.cielo img:first-child { bottom: auto; top: 0; transform: scaleY(-1); }
+.profonda > .ph > .cielo + img, .profonda > .ph:has(.cielo) ~ .hero-persone { -webkit-mask-image: linear-gradient(transparent, #000 9%); mask-image: linear-gradient(transparent, #000 9%); }
+.dv-vista .cielo { left: -10px; right: -10px; filter: blur(8px); }
+.hero.profonda > :is(.hero-dietro, .hero-persone) { opacity: 0; }
+.hero.profonda.pronta > :is(.hero-dietro, .hero-persone) { opacity: 1; }
+.hero.profonda.pronta:not(.ferma) > .hero-dietro { animation: dietro-su 1s var(--fra, 0s) cubic-bezier(.2, .9, .25, 1) both; }
+.hero.profonda::before, .hero.profonda .hero-text { z-index: 1; }
+.hero.profonda .hero-title { display: none; }
+@keyframes dietro-su { from { opacity: 0; transform: translateY(70%); } 45% { opacity: 1; } }
+@media (min-width: 600px) { /* schermi larghi: la foto è tagliata in un altro modo, il nome torna in basso */
+  .hero.profonda { --cima: calc((var(--alta) - var(--foto)) / 2); }
+  .hero.profonda .cielo { display: none; }
+  .hero.profonda > .ph > img { -webkit-mask-image: none !important; mask-image: none !important; }
+  .hero.profonda > :is(.hero-dietro, .hero-persone) { display: none; }
+  .hero.profonda .hero-title { display: block; }
+}
+@media (prefers-reduced-motion: reduce) { .hero.profonda.pronta:not(.ferma) > .hero-dietro { animation: none; } }
+
+/* anteprima nella scheda del viaggio */
+.dietro-box { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: center; margin-top: 6px; }
+.dv-vista { --largo: 164px; position: relative; width: var(--largo); height: var(--alta); border-radius: 22px; }
+.dv-vista .ph { position: absolute; inset: 0; }
+.dv-vista .hero-dietro { cursor: grab; touch-action: none; }
+.dv-vista.spenta::after { content: ""; position: absolute; inset: 45% 0 0; background: linear-gradient(to top, rgba(0, 0, 0, .6), transparent); }
+.dv-basso { position: absolute; z-index: 1; left: 10px; right: 10px; bottom: 16px; color: #fff; font: 400 min(31px, calc((var(--largo) - 20px) / var(--em, 1)))/.95 var(--serif); letter-spacing: -.03em; }
+.dv-giro { position: absolute; z-index: 1; top: 50%; left: 50%; width: 34px; height: 34px; margin: -17px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .4); border-top-color: #fff; animation: dv-gira .9s linear infinite; }
+@keyframes dv-gira { to { transform: rotate(1turn); } }
+.dv-lato { display: grid; gap: 10px; justify-items: start; }
+.dv-lato .check-row { margin: 0; color: var(--fg); font-size: 16px; line-height: 1.3; }
+.dv-lato .check-row input { flex: none; -webkit-appearance: auto; appearance: auto; padding: 0; }
+.dv-lato .hint { margin: 0; font-size: 14px; line-height: 1.4; color: var(--muted); }
+.dv-tasti { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* lista completata: il gran finale */
+html.notte { background: #2c0a2c !important; }
+.finale { position: fixed; z-index: 80; inset: 0; overflow: hidden; cursor: pointer; transition: opacity .42s; }
+.finale.via { opacity: 0; pointer-events: none; }
+.finale canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.fi-velo { position: absolute; inset: 0; background: radial-gradient(130% 80% at 50% 38%, #54103e, #17061f); animation: fi-velo .45s .1s both; }
+.fi-testo { pointer-events: none; position: absolute; top: 47%; left: 24px; right: 24px; margin: 0; transform: translateY(-50%); display: grid; gap: 12px; text-align: center; color: #fff; text-shadow: 0 2px 24px rgba(20, 4, 26, .7); }
+.fi-testo span { font: 600 12px/1 var(--sans); letter-spacing: .16em; text-transform: uppercase; color: #ffd36e; animation: fi-su .5s .5s var(--ease) both; }
+.fi-testo b { font: 400 clamp(44px, 14vw, 72px)/1 var(--serif); letter-spacing: -.02em; overflow-wrap: anywhere; text-wrap: balance; animation: fi-botto .75s .62s cubic-bezier(.2, 1.5, .4, 1) both; }
+.fi-testo small { font: italic 20px/1.3 var(--serif); animation: fi-su .5s .95s var(--ease) both; }
+@keyframes fi-velo { from { opacity: 0; } }
+@keyframes fi-su { from { opacity: 0; transform: translateY(14px); } }
+@keyframes fi-botto { from { opacity: 0; transform: scale(.3) rotate(-6deg); } }
+@media (prefers-reduced-motion: reduce) { .fi-testo > * { animation: none; } }
 
 /* ───────── Viaggi: etichette sulle copertine, salto tra le giornate ───────── */
 .cc-badge {
@@ -1237,11 +1358,6 @@ button.busta { cursor: pointer; }
   .busta.pronta, .appena .lt-figura, .appena .lt > *, .appena .lt-testa > *, .appena .lt-testo > * { animation: none; }
 }
 
-/* Impostazioni: le due figure delle lettere */
-.figure-due { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.figure-due small { display: block; margin-bottom: 6px; font-size: 14px; color: var(--fg); }
-.figure-due .pick-tile img, .figura-coppia .pick-tile img { object-fit: contain; object-position: 50% 100%; background: #6e1d3c; }
-.figure-due ~ .hint, .figura-coppia + .hint { margin: 8px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
 
 /* ───────── La tendina della Home: scende dall'alto con una vostra foto ───────── */
 .page.home { padding-top: calc(var(--safe-t) + 41px); } /* il posto per la linguetta */

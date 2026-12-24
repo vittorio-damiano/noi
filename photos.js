@@ -73,10 +73,16 @@ function hslToHex(h, s, l) {
   return `#${f(0)}${f(8)}${f(4)}`;
 }
 
-export async function caricaFoto(file, cartella, onProgress) {
+// la foto come verrà salvata (2048 px): il ritaglio delle persone parte da qui, così combacia al millimetro
+export async function apriFoto(file) {
   const src = await decode(file);
-  const big = resize(src, 2048);
+  const c = resize(src, 2048);
   src.close?.();
+  return c;
+}
+
+export async function caricaFoto(file, cartella, onProgress) {
+  const big = await apriFoto(file);
   const small = resize(big, 640);
   const [bBig, bSmall] = await Promise.all([toBlob(big, 0.82), toBlob(small, 0.78)]);
   const id = store.newId();
@@ -101,83 +107,17 @@ export async function caricaTante(files, cartella, onProgress) {
   return out;
 }
 
-/* Le figure delle lettere: persone già ritagliate (PNG con lo sfondo trasparente).
-   Si tolgono i margini vuoti e se ne fanno due versioni: col bordo bianco da adesivo (esce dalla busta)
-   e senza (sfuma nello sfondo). */
-const FIGURA = 760, BORDO = 11;
-export async function preparaFigura(file, bordo = BORDO, largo = FIGURA) {
-  const src = await decode(file);
-  const c = resize(src, 1100);
-  src.close?.();
-  const { width: w, height: h } = c;
-  const px = c.getContext('2d').getImageData(0, 0, w, h).data;
-  let x0 = w, y0 = h, x1 = -1, y1 = -1, vuoti = 0;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (px[(y * w + x) * 4 + 3] < 24) { vuoti++; continue; }
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
-      if (y < y0) y0 = y;
-      if (y > y1) y1 = y;
-    }
-  }
-  if (x1 < 0 || vuoti < w * h * 0.04) {
-    throw Object.assign(new Error('Questa foto ha ancora lo sfondo: serve la persona ritagliata'), { code: 'sfondo' });
-  }
-  const pw = x1 - x0 + 1, ph = y1 - y0 + 1;
-  const k = Math.min(1, largo / pw);
-  const fw = Math.round(pw * k), fh = Math.round(ph * k);
-  const tela = () => Object.assign(document.createElement('canvas'), { width: fw + bordo * 2, height: fh + bordo });
-  const persona = tela();
-  let ctx = persona.getContext('2d');
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(c, x0, y0, pw, ph, bordo, bordo, fw, fh);
-  // dov'è la testa (0 = tutta a sinistra, 1 = a destra): serve per metterla al centro della busta
-  let somma = 0, n = 0;
-  for (let y = y0; y < y0 + ph * 0.28; y++) {
-    for (let x = x0; x <= x1; x++) if (px[(y * w + x) * 4 + 3] > 128) { somma += x - x0; n++; }
-  }
-  const testa = n ? Math.round((somma / n / pw) * 100) / 100 : 0.5;
-  // in basso è tagliata dritta (mezzo busto) o finisce con piedi e ruote? Nel secondo caso può stare in piedi su un bordo
-  let sotto = 0;
-  const yb = Math.max(y0, Math.round(y1 - ph * 0.01));
-  for (let x = x0; x <= x1; x++) if (px[(yb * w + x) * 4 + 3] > 128) sotto++;
-  const intera = sotto / pw < 0.35;
-  if (!bordo) return { tela: persona, pura: persona, testa, intera };
-  const sagoma = tela();
-  ctx = sagoma.getContext('2d');
-  ctx.drawImage(persona, 0, 0);
-  ctx.globalCompositeOperation = 'source-in';
-  ctx.fillStyle = '#fffdf9';
-  ctx.fillRect(0, 0, sagoma.width, sagoma.height);
-  const out = tela();
-  ctx = out.getContext('2d');
-  for (let i = 0; i < 40; i++) {
-    const a = (i / 40) * Math.PI * 2;
-    ctx.drawImage(sagoma, Math.cos(a) * bordo, Math.sin(a) * bordo);
-  }
-  ctx.drawImage(persona, 0, 0);
-  return { tela: out, pura: persona, testa, intera };
-}
-
-async function caricaTela(c, onProgress) {
+export async function caricaTela(c, onProgress, cartella = 'figure') {
   // dove il formato webp non c'è (iPhone) il browser salva da solo in png: la trasparenza resta in tutti e due
   const blob = await new Promise((resolve, reject) => {
     c.toBlob((b) => (b ? resolve(b) : reject(new Error('Foto non leggibile'))), 'image/webp', 0.9);
   });
-  const path = `figure/${store.newId()}.${blob.type === 'image/webp' ? 'webp' : 'png'}`;
+  const path = `${cartella}/${store.newId()}.${blob.type === 'image/webp' ? 'webp' : 'png'}`;
   return { url: await store.uploadBlob(blob, path, onProgress), path };
 }
-export async function caricaFigura(file, onProgress, { bordo = BORDO, largo = FIGURA, pura: due = bordo > 0 } = {}) {
-  const { tela, pura, testa, intera } = await preparaFigura(file, bordo, largo);
-  const f = { ...await caricaTela(tela, (x) => onProgress?.(due ? x / 2 : x)), w: tela.width, h: tela.height, testa, intera };
-  if (due) f.pura = await caricaTela(pura, (x) => onProgress?.(0.5 + x / 2));
-  return f;
-}
-
 export function eliminaFoto(f) {
   if (!f) return;
   store.deleteFile(f.path);
   store.deleteFile(f.thumbPath);
-  if (f.pura) store.deleteFile(f.pura.path);
+  if (f.dietro) store.deleteFile(f.dietro.path);
 }

@@ -1,6 +1,7 @@
 import * as store from './store.js';
 import { state } from './store.js';
-import { caricaFigura, caricaFoto, caricaTante, eliminaFoto } from './photos.js';
+import { apriFoto, caricaFoto, caricaTante, caricaTela, eliminaFoto } from './photos.js';
+import { fascia, misuraNome, parolaLunga, posto, ritaglia } from './taglio.js';
 import { creaCopia, salvaFile } from './backup.js';
 
 const APP = 'My&Vi';
@@ -110,6 +111,9 @@ function photo(f, alt = '', { cls = '', vt = '', eager = false, small = false, z
   const z = zoom && f?.url ? ` data-zoom="${esc(f.url)}"` : '';
   return `<div class="ph ${cls}"${style}${z}>${src ? `<img src="${esc(src)}" alt="${esc(alt)}" ${eager ? '' : 'loading="lazy"'} decoding="async" onerror="this.remove()">` : ''}</div>`;
 }
+// il + in alto: c'è accanto al titolo e, scorrendo, nella barra compatta
+const PIU = { viaggi: ['trip-new', 'Nuovo viaggio'], insieme: ['voce-new', 'Aggiungi un’idea o una lista'] };
+const piuAlto = (view) => `<button class="piu-btn" data-action="${PIU[view][0]}" aria-label="${PIU[view][1]}">${ico.plus}</button>`;
 const plusRow = (label, action, data = '') => `<button class="add-row" data-action="${action}" ${data}>${ico.plus}<span>${label}</span></button>`;
 const tools = (items) => `<div class="tools">${items.map(([a, icon, label, data = '']) => `<button type="button" data-action="${a}" ${data} aria-label="${label}">${icon}</button>`).join('')}</div>`;
 const empty = (titolo, testo) => `<div class="empty"><p class="empty-title">${esc(titolo)}</p><p>${esc(testo)}</p></div>`;
@@ -170,6 +174,27 @@ function render() {
   if (r.view === 'login') bindLogin();
   aggiornaTopbar(r);
   if (r.view === 'home') preparaTendina(); else togliTendina();
+  avviaNome();
+  avviaContinua(r.view);
+  ricordaScatti();
+}
+
+// Gli scatti dell'apertura si tengono anche sul telefono: servono subito, prima di collegarsi (script in cima a index.html)
+// Stanno nel database (collezione "scatti"), non tra le foto: da lì il telefono può copiarseli.
+let scattiVisti = null;
+async function ricordaScatti() {
+  if (!state.ready || !state.user) return;
+  const ids = state.coppia?.scatti || [], chiave = ids.join('|');
+  if (chiave === scattiVisti) return;
+  scattiVisti = chiave;
+  try {
+    if ((JSON.parse(localStorage.getItem('scatti') || 'null')?.chiave || '') === chiave) return;
+    if (!chiave) { localStorage.removeItem('scatti'); return; }
+    const foto = (await Promise.all(ids.map((id) => store.get('scatti', id)))).map((d) => d.foto);
+    localStorage.setItem('scatti', JSON.stringify({ chiave, foto }));
+  } catch (ex) {
+    console.warn('Scatti dell\'apertura:', ex); // ci si riprova alla prossima apertura
+  }
 }
 
 const TITOLI = { home: APP, viaggi: 'Viaggi', storia: 'La nostra storia', insieme: 'Insieme', lettere: 'Lettere', lettera: 'Lettera' };
@@ -181,6 +206,9 @@ function aggiornaTopbar(r = parse()) {
   const back = topbar.querySelector('.tb-back');
   back.hidden = !INDIETRO[r.view];
   if (INDIETRO[r.view]) back.setAttribute('href', INDIETRO[r.view]);
+  const piu = topbar.querySelector('.tb-piu');
+  piu.hidden = !PIU[r.view];
+  if (PIU[r.view]) { piu.dataset.action = PIU[r.view][0]; piu.setAttribute('aria-label', PIU[r.view][1]); }
   const hero = app.querySelector('.hero');
   topbar.dataset.soglia = hero ? Math.max(60, hero.offsetHeight - 70) : 70;
   mostraTopbar();
@@ -377,7 +405,7 @@ function coverCard(v, { eager = false } = {}) {
       ${etichettaViaggio(v)}
       <div class="cover-text">
         ${kicker ? `<p class="kicker">${esc(kicker)}</p>` : ''}
-        <h2 class="cover-title" style="view-transition-name:title-${esc(v.id)}">${esc(v.citta)}</h2>
+        <h2 class="cover-title" style="--em:${parolaLunga(v.citta).toFixed(2)};view-transition-name:title-${esc(v.id)}">${esc(v.citta)}</h2>
       </div>
     </a>`;
 }
@@ -477,19 +505,22 @@ function durata(a, b) {
   return { y: Math.max(0, y), m: Math.max(0, m), d: Math.max(0, d) };
 }
 
-// La scheda grande della Home: una vostra foto, i giorni insieme e il prossimo anniversario
+// La scheda grande della Home: voi due, i giorni insieme e il prossimo anniversario
 function heroHome() {
   const c = state.coppia || {};
   const oggi = new Date();
   const o0 = new Date(oggi.getFullYear(), oggi.getMonth(), oggi.getDate());
   const a = parseISO(c.inizio);
+  const due = c.figura?.url ? c.figura : null; // voi due ritagliati: stanno sullo sfondo e sbucano da dietro la scheda
+  const dietro = due ? `<div class="dietro${due.intera ? ' intera' : fotoLarga(due) ? ' larga' : ''}" style="--alta:${due.w && due.h ? (due.h / due.w).toFixed(3) : 1};--testa:${Number(due.testa) || 0.5}" aria-hidden="true"><img src="${esc(due.url)}" alt=""></div>` : '';
   if (!a) {
     return `
+      ${dietro}
       <button class="hero-home vuoto" data-action="settings">
         <span class="hh-text">
           <span class="hh-kicker">Il vostro inizio</span>
           <span class="hh-big">Da quando state insieme?</span>
-          <span class="hh-sub">Tocca per scegliere la data e una vostra foto</span>
+          <span class="hh-sub">Tocca per scegliere la data</span>
         </span>
       </button>`;
   }
@@ -503,11 +534,9 @@ function heroHome() {
   const nota = mancano === 0
     ? `Oggi è il vostro anniversario · ${anni} ${anni === 1 ? 'anno' : 'anni'} insieme`
     : mancano === 1 ? 'Domani è il vostro anniversario' : `${mancano} giorni al vostro ${anni}° anniversario`;
-  const due = c.figura?.url ? c.figura : null; // voi due ritagliati: stanno sullo sfondo e sbucano da dietro la scheda
   return `
-    ${due ? `<div class="dietro${due.intera ? ' intera' : fotoLarga(due) ? ' larga' : ''}" style="--alta:${due.w && due.h ? (due.h / due.w).toFixed(3) : 1};--testa:${Number(due.testa) || 0.5}" aria-hidden="true"><img src="${esc(due.url)}" alt=""></div>` : ''}
-    <button class="hero-home${c.foto ? ' con-foto' : ''}${mancano === 0 ? ' festa' : ''}" data-action="settings" aria-label="Giorni insieme: ${giorni}. Tocca per cambiare data o foto">
-      ${c.foto ? photo(c.foto, 'Noi due', { cls: 'hh-foto', eager: true }) : ''}
+    ${dietro}
+    <button class="hero-home${mancano === 0 ? ' festa' : ''}" data-action="settings" aria-label="Giorni insieme: ${giorni}. Tocca per cambiare la data">
       <span class="hh-text">
         <span class="hh-kicker">Insieme da</span>
         <span class="hh-big">${giorni.toLocaleString('it-IT')} <small>${giorni === 1 ? 'giorno' : 'giorni'}</small></span>
@@ -553,10 +582,13 @@ function viewViaggi() {
   const tot = list.reduce((n, v) => n + (v.dal && v.al ? giorniTra(v.dal, v.al) + 1 : 0), 0);
   return `
     <section class="page">
-      <header>
-        <p class="kicker">La nostra rivista</p>
-        <h1 class="display">Viaggi</h1>
-        ${list.length ? `<p class="page-sub">${list.length} ${list.length === 1 ? 'viaggio' : 'viaggi'}${tot ? ` · ${tot} giorni in giro insieme` : ''}</p>` : ''}
+      <header class="head-row">
+        <div>
+          <p class="kicker">La nostra rivista</p>
+          <h1 class="display">Viaggi</h1>
+          ${list.length ? `<p class="page-sub">${list.length} ${list.length === 1 ? 'viaggio' : 'viaggi'}${tot ? ` · ${tot} giorni in giro insieme` : ''}</p>` : ''}
+        </div>
+        ${piuAlto('viaggi')}
       </header>
       ${list.length
         ? `<div class="trip-list">${list.map((v, i) => coverCard(v, { eager: i < 2 })).join('')}</div>`
@@ -646,6 +678,31 @@ function rollHTML(v, roll, edit) {
     </section>`;
 }
 
+// il nome dietro le persone: posizione e grandezza seguono la foto, su qualsiasi schermo
+const righeNome = (nome) => misuraNome(nome).righe.map((r) => `<span>${esc(r)}</span>`).join(' ');
+// se la foto scende per far posto al nome, sopra continua la sua cima, capovolta e sfocata
+const cielo = (src) => `<div class="cielo" aria-hidden="true"><img src="${esc(src)}" alt=""><img src="${esc(src)}" alt=""></div>`;
+const conCielo = (ph, p, src) => (p?.giu > 0 ? ph.replace('<img', `${cielo(src)}<img`) : ph);
+function stileDietro(p, nome) {
+  const m = misuraNome(nome);
+  return `--rap:${Number(p.rap)};--y:${Number(p.y)};--giu:${Number(p.giu) || 0};--corpo:${(m.corpo * p.rid).toFixed(4)};--su:${m.su.toFixed(3)}`;
+}
+// Il nome sale da dietro di voi quando si apre il viaggio, appena le due immagini sono pronte.
+// Se la pagina si ridisegna (una modifica, una foto aggiunta) resta fermo al suo posto.
+let nomeSalito = '';
+function avviaNome() {
+  const h = app.querySelector('.hero.profonda');
+  if (!h) { nomeSalito = ''; return; }
+  if (nomeSalito === h.dataset.viaggio) { h.classList.add('pronta', 'ferma'); return; }
+  const inizio = performance.now();
+  Promise.allSettled([...h.querySelectorAll('.ph img, .hero-persone')].map((i) => i.decode())).then(() => {
+    if (!h.isConnected) return;
+    h.style.setProperty('--fra', `${Math.max(0, Math.round(560 - (performance.now() - inizio)))}ms`); // prima finisce di allargarsi la foto
+    h.classList.add('pronta');
+    nomeSalito = h.dataset.viaggio;
+  });
+}
+
 function viewViaggio({ id }) {
   const v = trovaViaggio(id);
   if (!v) return `<section class="page"><h1 class="display">Viaggio non trovato</h1><p><a href="#/viaggi">Torna ai viaggi</a></p></section>`;
@@ -660,16 +717,18 @@ function viewViaggio({ id }) {
   const stats = [[nGiorni, 'giorno', 'giorni'], [nFoto, 'foto', 'foto'], [nLuoghi, 'luogo', 'luoghi']].filter(([x]) => x > 0);
   const e = ui.edit;
   const kicker = [v.paese, periodo(v.dal, v.al)].filter(Boolean).join(' · ');
+  const p = v.copertina?.dietro; // le persone della copertina ritagliate: il nome passa dietro di loro
 
   return `
     <article class="trip${e ? ' editing' : ''}" style="--accent:${esc(v.accento || '#b4523a')}">
-      <header class="hero${v.copertina ? '' : ' no-cover'}">
-        ${photo(v.copertina, v.citta, { vt: `cover-${v.id}`, eager: true })}
+      <header class="hero${v.copertina ? '' : ' no-cover'}${p ? ' profonda' : ''}"${p ? ` data-viaggio="${esc(v.id)}" style="${stileDietro(p, v.citta)}"` : ''}>
+        ${conCielo(photo(v.copertina, v.citta, { vt: `cover-${v.id}`, eager: true }), p, v.copertina?.url)}
+        ${p ? `<h1 class="hero-dietro">${righeNome(v.citta)}</h1><img class="hero-persone" src="${esc(p.url)}" alt="" decoding="async">` : ''}
         <a href="#/viaggi" class="back-btn glass" data-back aria-label="Torna indietro">${ico.back}</a>
         <button class="edit-btn glass" data-action="toggle-edit">${e ? 'Fine' : 'Modifica'}</button>
         <div class="hero-text">
           ${kicker ? `<p class="kicker">${esc(kicker)}</p>` : ''}
-          <h1 class="hero-title" style="view-transition-name:title-${esc(v.id)}">${esc(v.citta)}</h1>
+          <h1 class="hero-title" style="--em:${parolaLunga(v.citta).toFixed(2)};view-transition-name:title-${esc(v.id)}">${esc(v.citta)}</h1>
           ${v.sottotitolo ? `<p class="hero-sub">${esc(v.sottotitolo)}</p>` : ''}
         </div>
       </header>
@@ -696,6 +755,30 @@ function viewViaggio({ id }) {
 /* ───────── Storia ───────── */
 const dataStoria = (s) => (s.soloMese ? cap(fmt(s.data, { month: 'long', year: 'numeric' })) : fmt(s.data, LUNGA));
 
+// in fondo alla Storia: voi due sopra il prossimo momento da scrivere, e "continua…"
+function continuaHTML() {
+  const f = state.coppia?.continua;
+  if (!f?.url) return '';
+  return `<div class="continua${f.sx ? ' da-sx' : f.dx ? ' da-dx' : ''}" style="--rap:${(f.h / f.w).toFixed(4)}">
+      <p>continua<i>.</i><i>.</i><i>.</i></p><img src="${esc(f.url)}" alt="Voi due" width="${Number(f.w)}" height="${Number(f.h)}" decoding="async">
+    </div>`;
+}
+// la scena si anima la prima volta che arriva sullo schermo, poi resta ferma finché non si cambia pagina
+let continuaVista = false;
+function avviaContinua(view) {
+  if (view !== 'storia') { continuaVista = false; return; }
+  const c = app.querySelector('.continua');
+  if (!c || continuaVista || reduceMotion || !('IntersectionObserver' in window)) return;
+  c.classList.add('attesa');
+  const io = new IntersectionObserver(([x]) => {
+    if (!x.isIntersecting) return;
+    io.disconnect();
+    continuaVista = true;
+    c.classList.replace('attesa', 'arriva');
+  }, { threshold: 0.45 });
+  io.observe(c);
+}
+
 function viewStoria() {
   const items = [...state.storia].sort((a, b) => (a.data || '').localeCompare(b.data || '') || ms(a.creato) - ms(b.creato));
   const e = ui.edit;
@@ -717,6 +800,7 @@ function viewStoria() {
           ${e ? tools([['storia-edit', ico.pencil, 'Modifica', `data-id="${esc(s.id)}"`], ['storia-del', ico.trash, 'Elimina', `data-id="${esc(s.id)}"`]]) : ''}
         </li>`).join('')}</ol>`
         : empty('Scrivete il primo capitolo', 'Il primo messaggio, il primo appuntamento, il primo viaggio: un momento alla volta.')}
+      ${items.length ? continuaHTML() : ''}
       ${plusRow('Aggiungi un momento', 'storia-new')}
     </section>`;
 }
@@ -737,7 +821,10 @@ function viewInsieme() {
           <p class="kicker">Da vivere insieme</p>
           <h1 class="display">Insieme</h1>
         </div>
-        <button class="pill-btn" data-action="toggle-edit">${e ? 'Fine' : 'Modifica'}</button>
+        <div class="head-azioni">
+          <button class="piu-btn chiaro" data-action="toggle-edit" aria-label="${e ? 'Fine' : 'Modifica'}">${e ? ico.check : ico.pencil}</button>
+          ${piuAlto('insieme')}
+        </div>
       </header>
       ${totale ? `<div class="together-summary">
         <span class="ring" style="--p:${(fatte / totale) * 100}"></span>
@@ -1229,12 +1316,13 @@ function busy(form, label) {
 }
 
 // scelta foto con anteprime: tiene le foto già salvate e quelle nuove dal telefono
-function picker(container, existing = [], { multiple = true } = {}) {
+function picker(container, existing = [], { multiple = true, alCambio = null } = {}) {
   const items = existing.filter(Boolean).map((f) => ({ f }));
   const draw = () => {
     container.innerHTML = items.map((it, i) => `
       <div class="pick-tile"><img src="${esc(it.f ? it.f.thumb || it.f.url : it.url)}" alt=""><button type="button" data-rm="${i}" aria-label="Togli">${ico.x}</button></div>`).join('')
       + `<label class="pick-add">${ico.plus}<span>${items.length ? (multiple ? 'Altre' : 'Cambia') : 'Scegli'}</span><input type="file" accept="image/*" ${multiple ? 'multiple' : ''} hidden></label>`;
+    alCambio?.(items);
   };
   container.addEventListener('click', (e) => {
     const rm = e.target.closest('[data-rm]');
@@ -1283,6 +1371,138 @@ function pickFiles(multiple = true) {
 
 const percent = (x) => `${Math.round(x * 100)}%`;
 
+/* ───────── il nome dietro di voi: anteprima nella scheda del viaggio ───────── */
+// misure della copertina su questo telefono, e dove finiscono i pulsanti in cima
+function misureCopertina() {
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;visibility:hidden;width:100vw;height:min(84svh,780px);padding-top:var(--safe-t);box-sizing:border-box';
+  document.body.appendChild(d);
+  const vista = { w: Math.min(d.offsetWidth, 480), h: d.offsetHeight, alto: parseFloat(getComputedStyle(d).paddingTop) + 60 };
+  d.remove();
+  return vista;
+}
+
+function editorDietro(box, leggiNome) {
+  const vista = misureCopertina();
+  let giro = 0, st = null; // st: { foto, tela, persone, d, acceso, fase, testo, attesa, mosso }
+  const nome = () => leggiNome() || 'Il viaggio';
+  const mostraFoto = () => st.foto || st.f?.url;
+
+  function disegna() {
+    box.hidden = !st;
+    if (!st) { box.innerHTML = ''; return; }
+    const on = st.acceso && st.d;
+    box.innerHTML = `
+      <div class="dv-vista profonda pronta ferma${on ? '' : ' spenta'}" style="--alta:calc(var(--largo) * ${(vista.h / vista.w).toFixed(3)});${on ? stileDietro(st.d, nome()) : ''}">
+        ${conCielo(photo(mostraFoto()), on && st.d, mostraFoto())}
+        ${on ? `<div class="hero-dietro">${righeNome(nome())}</div>` : `<div class="dv-basso" style="--em:${parolaLunga(nome()).toFixed(2)}">${esc(nome())}</div>`}
+        ${st.fase === 'cerca' ? '<span class="dv-giro"></span>' : ''}
+      </div>
+      <div class="dv-lato">
+        <label class="check-row"><input type="checkbox" name="dietro" ${st.acceso ? 'checked' : ''} ${st.fase === 'nessuno' ? 'disabled' : ''}> Nome dietro di voi</label>
+        <p class="hint" role="status">${esc(st.testo || '')}</p>
+        ${on ? `<div class="dv-tasti"><button type="button" class="chip-btn" data-su="-1">Più su</button><button type="button" class="chip-btn" data-su="1">Più giù</button></div>` : ''}
+        ${st.fase === 'errore' ? '<button type="button" class="btn-link left" data-riprova>Riprova</button>' : ''}
+      </div>`;
+    if (on) {
+      const p = st.persone || Object.assign(new Image(), { src: st.d.url, alt: '' });
+      p.className = 'hero-persone';
+      box.querySelector('.dv-vista').append(p);
+    }
+  }
+  const SPOSTA = 'Trascina il nome nell\'anteprima, su o giù.';
+
+  // sorgente: funzione che dà il file della foto (nuova, o quella già salvata)
+  function cerca(sorgente) {
+    const io = ++giro, mio = st;
+    Object.assign(st, { fase: 'cerca', acceso: true, d: null, testo: 'Vi cerco nella foto…' });
+    const scrivi = (t) => { mio.testo = t; const p = io === giro && box.querySelector('.hint'); if (p) p.textContent = t; };
+    st.attesa = (async () => {
+      try {
+        const c = await apriFoto(await sorgente());
+        const persone = await ritaglia(c, (s) => scrivi(s.lavoro ? 'Vi cerco nella foto…' : `Solo la prima volta scarico lo strumento · ${percent(s.scaricato)}`));
+        if (io !== giro) return;
+        Object.assign(mio, { persone, nuovo: true, rap: c.height / c.width });
+        colloca();
+      } catch (ex) {
+        console.warn('Nome dietro di voi:', ex);
+        if (io !== giro) return;
+        Object.assign(mio, { fase: 'errore', acceso: false, testo: 'Non ci sono riuscito, forse manca la rete. Puoi salvare lo stesso: il nome resta in basso.' });
+      }
+      disegna();
+    })();
+    disegna();
+  }
+  function colloca() {
+    const p = posto(st.persone, nome(), vista);
+    if (!p) { Object.assign(st, { fase: 'nessuno', acceso: false, d: null, testo: 'Qui non trovo persone: il nome resta in basso.' }); return; }
+    Object.assign(st, {
+      fase: 'ok', d: { ...p, rap: st.rap }, acceso: true, testo: SPOSTA,
+    });
+  }
+  const sposta = (y) => {
+    st.d.y = Math.max(st.d.min, Math.min(st.d.max, y));
+    st.mosso = true;
+    box.querySelector('.dv-vista').style.setProperty('--y', st.d.y);
+  };
+
+  box.addEventListener('change', (e) => {
+    if (e.target.name !== 'dietro') return;
+    st.acceso = e.target.checked;
+    if (st.acceso && !st.d) { cerca(st.sorgente); return; }
+    if (!st.acceso) { if (st.fase === 'cerca') { giro++; st.fase = ''; } st.testo = 'Il nome resta in basso, come sempre.'; } else st.testo = SPOSTA;
+    disegna();
+  });
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-su]');
+    if (b) sposta(st.d.y + Number(b.dataset.su) * 0.012);
+    if (e.target.closest('[data-riprova]')) cerca(st.sorgente);
+  });
+  // trascinare il nome nell'anteprima
+  let presa = null;
+  box.addEventListener('pointerdown', (e) => {
+    const n = e.target.closest('.hero-dietro');
+    if (!n) return;
+    n.setPointerCapture(e.pointerId);
+    const v = box.querySelector('.dv-vista');
+    presa = { da: e.clientY, y: st.d.y, alta: Math.max(v.clientHeight, v.clientWidth * st.d.rap) };
+  });
+  box.addEventListener('pointermove', (e) => { if (presa) sposta(presa.y + (e.clientY - presa.da) / presa.alta); });
+  ['pointerup', 'pointercancel'].forEach((t) => box.addEventListener(t, () => { presa = null; }));
+  box.addEventListener('touchmove', (e) => { if (presa) e.stopPropagation(); }, { passive: true });
+
+  return {
+    // la copertina scelta: { f } già salvata, { file, url } nuova, niente se tolta
+    foto(it) {
+      giro++;
+      if (!it) { st = null; disegna(); return; }
+      if (it.file) { st = { foto: it.url, sorgente: () => it.file }; cerca(st.sorgente); return; }
+      const d = it.f.dietro;
+      st = {
+        f: it.f, d: d ? { ...d } : null, acceso: !!d, testo: d ? SPOSTA : 'Se in questa foto ci siete voi, il nome può passarvi dietro.',
+        sorgente: async () => { const r = await fetch(it.f.url, { mode: 'cors' }); if (!r.ok) throw new Error(r.status); return r.blob(); },
+      };
+      if (it.f.dietro === undefined) cerca(st.sorgente); // copertina di prima di questa funzione: ci si prova da soli una volta
+      else disegna();
+    },
+    nome() {
+      if (!st) return;
+      if (st.persone && st.fase === 'ok' && !st.mosso) { const acceso = st.acceso; colloca(); if (!acceso) st.acceso = false; }
+      disegna();
+    },
+    // da salvare dentro la copertina: null se l'effetto è spento
+    async salva(cartella, dico) {
+      if (st?.fase === 'cerca') { dico('Preparo il nome dietro di voi…'); await st.attesa; }
+      if (st?.fase === 'errore' && st.f?.dietro === undefined) return undefined; // mancava la rete: ci riprova la prossima volta
+      if (!st?.acceso || !st.d) return null;
+      const { y, rid, giu = 0, min, max, rap } = st.d;
+      const dati = { y, rid, giu, min, max, rap };
+      if (!st.nuovo) return { ...dati, url: st.d.url, path: st.d.path };
+      return { ...dati, ...await caricaTela(fascia(st.persone, st.d, nome(), vista), (x) => dico(`Carico il ritaglio · ${percent(x)}`), cartella) };
+    },
+  };
+}
+
 /* ───────── editor dei viaggi ───────── */
 function openTripEditor(v = null) {
   const isNew = !v;
@@ -1301,7 +1521,7 @@ function openTripEditor(v = null) {
           ${field('Al', inp('al', t.al, 'type="date"'))}
         </div>
         ${field('Una frase che lo racconta (facoltativa)', inp('sottotitolo', t.sottotitolo, 'placeholder="Caffè, musei e neve a sorpresa"'))}
-        <div class="field"><span>Copertina</span><div class="picker" id="coverPicker"></div></div>
+        <div class="field"><span>Copertina</span><div class="picker" id="coverPicker"></div><div class="dietro-box" id="coverDietro" hidden></div></div>
         <div class="field"><span>Colore del viaggio</span>
           <div class="swatches">
             <label class="swatch auto" title="Preso dalla copertina"><input type="radio" name="accento" value="auto" ${scelto === 'auto' ? 'checked' : ''}><span>Auto</span></label>
@@ -1312,7 +1532,9 @@ function openTripEditor(v = null) {
       </form>`,
     onMount(el) {
       const form = el.querySelector('#tripForm');
-      const pk = picker(el.querySelector('#coverPicker'), [t.copertina], { multiple: false });
+      const dietro = editorDietro(el.querySelector('#coverDietro'), () => form.citta.value.trim());
+      const pk = picker(el.querySelector('#coverPicker'), [t.copertina], { multiple: false, alCambio: ([it]) => dietro.foto(it) });
+      form.citta.addEventListener('change', () => dietro.nome());
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const d = valori(form);
@@ -1325,6 +1547,13 @@ function openTripEditor(v = null) {
           let copertina = pk.items[0]?.f || null;
           const file = pk.nuovi()[0];
           if (file) copertina = await caricaFoto(file, `viaggi/${id}`, (x) => b.set(`Carico la copertina · ${percent(x)}`));
+          if (copertina) {
+            const prima = copertina.dietro || null;
+            // se il ritaglio non parte la copertina si salva lo stesso, con il nome in basso
+            const ora = await dietro.salva(`viaggi/${id}`, b.set).catch((ex) => { console.warn(ex); toast('Il nome resta in basso: il ritaglio non si è caricato'); return null; });
+            if (ora !== undefined) copertina = { ...copertina, dietro: ora };
+            if (prima && prima.path !== ora?.path) store.deleteFile(prima.path);
+          }
           pk.rimossi().forEach(eliminaFoto);
           const manuale = !!d.accento && d.accento !== 'auto';
           const dati = {
@@ -1623,20 +1852,24 @@ function openStoriaEditor(s = null) {
 }
 
 /* ───────── Insieme: editor ───────── */
-function openVoceEditor({ voce = null, lista = 'dove' } = {}) {
-  const corrente = voce?.lista || lista;
+function openVoceEditor({ voce = null, lista = '' } = {}) {
+  const liste = listeAttuali();
+  if (!liste.length) { openListaEditor(); return; }
+  const corrente = voce?.lista || lista || liste[0].id; // senza lista si arriva dal + in alto: si sceglie qui
   openSheet({
-    title: voce ? 'Modifica' : listeAttuali().find((l) => l.id === corrente)?.titolo || 'Insieme',
+    title: voce ? 'Modifica' : (lista && liste.find((l) => l.id === lista)?.titolo) || 'Nuova idea',
     form: { id: 'voceForm', label: voce ? 'Salva' : 'Aggiungi' },
     body: `
       <form class="form" id="voceForm" novalidate>
         ${field('Cosa', inp('testo', voce?.testo, 'required placeholder="Vedere l’aurora in Norvegia" autocomplete="off"'))}
         <div class="field"><span>In quale lista</span><div class="chips">
-          ${listeAttuali().map((l) => `<label class="chip"><input type="radio" name="lista" value="${esc(l.id)}" ${l.id === corrente ? 'checked' : ''}><span>${esc(l.titolo)}</span></label>`).join('')}
+          ${liste.map((l) => `<label class="chip"><input type="radio" name="lista" value="${esc(l.id)}" ${l.id === corrente ? 'checked' : ''}><span>${esc(l.titolo)}</span></label>`).join('')}
+          ${voce || lista ? '' : '<button type="button" class="chip-sugg" id="altraLista">+ Nuova lista</button>'}
         </div></div>
       </form>`,
     onMount(el) {
       const form = el.querySelector('#voceForm');
+      el.querySelector('#altraLista')?.addEventListener('click', () => openListaEditor(null, form.testo.value.trim()));
       form.testo.focus({ preventScroll: true });
       form.addEventListener('submit', (e) => {
         e.preventDefault();
@@ -1645,16 +1878,19 @@ function openVoceEditor({ voce = null, lista = 'dove' } = {}) {
         if (voce) store.update('voci', voce.id, { testo: d.testo, lista: d.lista });
         else store.add('voci', { testo: d.testo, lista: d.lista, fatto: false });
         closeSheet();
+        if (!voce && !lista) toast(`Aggiunto in «${liste.find((l) => l.id === d.lista)?.titolo || 'Insieme'}»`);
       });
     },
   });
 }
 
 /* ───────── Insieme: le liste ───────── */
-function openListaEditor(lista = null) {
+// prima: una cosa già scritta, da mettere subito nella lista nuova
+function openListaEditor(lista = null, prima = '') {
   const scelto = lista?.colore || COLORI_LISTE[listeAttuali().length % COLORI_LISTE.length];
   openSheet({
     title: lista ? 'Lista' : 'Nuova lista',
+    sub: prima ? `Ci mettiamo subito «${prima}»` : '',
     form: { id: 'listaForm', label: lista ? 'Salva' : 'Crea' },
     body: `
       <form class="form" id="listaForm" novalidate>
@@ -1683,7 +1919,10 @@ function openListaEditor(lista = null) {
           store.batch([...semi, { op: 'set', col: 'liste', id: lista.id, data: dati, merge: true }]);
         } else {
           const ordine = Math.max(-1, ...listeAttuali().map((l) => l.ordine ?? 0)) + 1;
-          store.batch([...semi, { op: 'set', col: 'liste', id: store.newId(), data: { ...dati, ordine, creato: store.stamp(), autore: store.uid() } }]);
+          const id = store.newId();
+          store.batch([...semi, { op: 'set', col: 'liste', id, data: { ...dati, ordine, creato: store.stamp(), autore: store.uid() } }]);
+          if (prima) store.add('voci', { testo: prima, lista: id, fatto: false });
+          toast(`Lista «${d.titolo}» creata`);
         }
         closeSheet();
       });
@@ -1707,8 +1946,6 @@ function eliminaLista(id) {
 /* ───────── impostazioni e aggiunta rapida ───────── */
 function openSettings() {
   const u = store.uid();
-  const altro = Object.keys(state.membri || {}).find((x) => x !== u);
-  const due = [u, altro].filter(Boolean);
   openSheet({
     title: 'Impostazioni',
     form: { id: 'setForm', label: 'Salva' },
@@ -1717,18 +1954,6 @@ function openSettings() {
       <form class="form" id="setForm">
         ${field('Il tuo nome', inp('nome', nomeDi(u), 'placeholder="Come ti chiami?" autocapitalize="words"'))}
         ${field('Insieme dal', inp('inizio', state.coppia?.inizio, 'type="date"'))}
-        <div class="field"><span>Una vostra foto per la Home</span><div class="picker" id="homePicker"></div></div>
-        <div class="field"><span>Voi due sulla scheda dei giorni</span><div class="picker figura-coppia" id="duePicker"></div>
-          <p class="hint">Una foto di voi due ritagliata, accanto al titolo: a mezzo busto sbucate da dietro la scheda, a figura intera ci state sopra.</p>
-        </div>
-        <div class="field"><span>Le vostre facce nei coriandoli</span><div class="picker figura-coppia" id="faccePicker"></div>
-          <p class="hint">Volano tra i coriandoli quando in Insieme segnate una cosa fatta. Meglio una immagine per ciascuno, solo il viso, già ritagliato.</p>
-        </div>
-        <div class="field"><span>Chi spunta dalle lettere</span>
-          <div class="figure-due">${due.map((x) => `<div><small>${esc(nomeDi(x) || (x === u ? 'Tu' : 'L’altra persona'))}</small><div class="picker" data-figura="${esc(x)}"></div></div>`).join('')}</div>
-          <p class="hint">${altro && nomeDi(altro) ? `Tu vedi ${esc(nomeDi(altro))}, ${esc(nomeDi(altro))} vede te` : 'Ognuno vede l’altra persona'}: sempre in Home, dietro la busta, e più in grande quando si apre una lettera.</p>
-          <p class="hint">Servono foto già ritagliate: in Foto tieni premuto sulla persona, poi Condividi e Salva immagine.</p>
-        </div>
       </form>
       <div class="backup-box">
         <p class="backup-title">Copia di sicurezza</p>
@@ -1738,38 +1963,12 @@ function openSettings() {
       ${state.mode === 'firebase' ? '<button class="btn-danger" type="button" data-action="logout">Esci</button>' : ''}`,
     onMount(el) {
       const form = el.querySelector('#setForm');
-      const pk = picker(el.querySelector('#homePicker'), [state.coppia?.foto], { multiple: false });
-      const pd = picker(el.querySelector('#duePicker'), [state.coppia?.figura], { multiple: false });
-      const pf = picker(el.querySelector('#faccePicker'), state.coppia?.facce || []);
-      const figure = due.map((x) => [x, picker(el.querySelector(`[data-figura="${CSS.escape(x)}"]`), [figuraDi(x)], { multiple: false })]);
-      form.addEventListener('submit', async (e) => {
+      form.addEventListener('submit', (e) => {
         e.preventDefault();
         const d = valori(form);
-        const b = busy(form, 'Salvo…');
-        try {
-          let foto = pk.items[0]?.f || null;
-          const file = pk.nuovi()[0];
-          if (file) foto = await caricaFoto(file, 'home', (x) => b.set(`Carico la foto · ${percent(x)}`));
-          let figura = pd.items[0]?.f || null;
-          const coppia = pd.nuovi()[0];
-          if (coppia) figura = await caricaFigura(coppia, (x) => b.set(`Carico la foto di voi due · ${percent(x)}`), { bordo: 0 });
-          const facce = [];
-          for (const it of pf.items) facce.push(it.f || await caricaFigura(it.file, (x) => b.set(`Carico le facce · ${percent(x)}`), { bordo: 9, largo: 260, pura: false }));
-          const membri = { [u]: { nome: d.nome || '' } };
-          for (const [x, p] of figure) {
-            const nuova = p.nuovi()[0];
-            if (nuova) membri[x] = { ...membri[x], figura: await caricaFigura(nuova, (y) => b.set(`Carico la figura · ${percent(y)}`)) };
-            else if (p.rimossi().length) membri[x] = { ...membri[x], figura: null };
-          }
-          [pk, pd, pf, ...figure.map(([, p]) => p)].forEach((p) => p.rimossi().forEach(eliminaFoto));
-          store.set('config', 'membri', membri);
-          store.set('config', 'coppia', { inizio: d.inizio || '', foto, figura, facce });
-          closeSheet();
-        } catch (ex) {
-          console.error(ex);
-          toast(ex?.code === 'sfondo' ? ex.message : 'La foto non si è caricata, riprova');
-          b.done();
-        }
+        store.set('config', 'membri', { [u]: { nome: d.nome || '' } });
+        store.set('config', 'coppia', { inizio: d.inizio || '' });
+        closeSheet();
       });
     },
   });
@@ -1921,7 +2120,6 @@ function fotoTendina() {
     const v = trovaViaggio(r.viaggio);
     if (v && r.foto) tutte.push({ foto: r.foto, data: quando(v.dal), testo: v.citta, href: `#/viaggi/${v.id}` });
   });
-  if (state.coppia?.foto) tutte.push({ foto: state.coppia.foto, data: '', testo: 'Noi due', href: '' });
   const viste = new Set();
   return tutte.filter((x) => x.foto?.url && !viste.has(tdChiave(x)) && viste.add(tdChiave(x)));
 }
@@ -2141,6 +2339,149 @@ function festeggia(origine) {
   setTimeout(() => tela.remove(), 7000);
 }
 
+// una lista finita tutta: cielo scuro, fuochi d'artificio, un cuore di scintille e le vostre facce giganti dal basso.
+// Ogni pezzo sa dov'è in ogni istante (posizione calcolata dall'orologio), quindi non rallenta mai. Un tocco la chiude.
+function granFinale(lista, quante, origine) {
+  document.querySelector('.finale')?.remove();
+  const el = document.createElement('div');
+  el.className = 'finale';
+  el.setAttribute('role', 'status');
+  el.innerHTML = `<div class="fi-velo"></div><canvas></canvas>
+    <p class="fi-testo"><span>Lista completata</span><b>${esc(lista.titolo)}</b><small>Tutte e ${quante} fatte, insieme</small></p>`;
+  document.body.appendChild(el);
+  document.documentElement.classList.add('notte'); // scura anche la zona dell'orologio
+  const nata = performance.now();
+  const via = () => {
+    if (el.classList.contains('via')) return;
+    el.classList.add('via');
+    document.documentElement.classList.remove('notte');
+    setTimeout(() => el.remove(), 450);
+  };
+  el.addEventListener('click', () => { if (performance.now() - nata > 700) via(); });
+  setTimeout(via, reduceMotion ? 3200 : 6500);
+  if (reduceMotion) return;
+
+  const L = innerWidth, A = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+  const tela = el.querySelector('canvas');
+  tela.width = L * dpr;
+  tela.height = A * dpr;
+  const c = tela.getContext('2d');
+  const tra = (a, b) => a + Math.random() * (b - a);
+  const colori = ['#ff5f45', '#ffd36e', '#a184ff', '#2fd8c5', '#ff8fb1', '#7db8ff'];
+  const facce = (state.coppia?.facce || []).map((f) => facceVive.get(f.url)).filter((img) => img?.naturalWidth);
+  const pezzi = [], razzi = [];
+  // dove si trova un pezzo dopo t secondi: spinta iniziale, freno dell'aria (k) e peso (g)
+  const dove = (p, t) => {
+    const e = (1 - Math.exp(-p.k * t)) / p.k;
+    return [p.x + p.vx * e, p.y + (p.g / p.k) * t + (p.vy - p.g / p.k) * e];
+  };
+  const carta = (t, x, y, vx, vy) => pezzi.push({
+    tipo: 'carta', t, x, y, vx, vy, k: 1.3, g: 620, w: tra(6, 11), h: tra(9, 15), colore: colori[pezzi.length % 6], a: tra(0, 6), va: tra(-7, 7), vf: tra(6, 13),
+  });
+  let giro = 0;
+  const faccia = (t, x, y, vx, vy, w) => {
+    if (!facce.length) return;
+    const img = facce[giro++ % facce.length];
+    pezzi.push({ tipo: 'faccia', img, t, x, y, vx, vy, k: 1.2, g: 640, w, h: (w * img.naturalHeight) / img.naturalWidth, a: tra(-0.3, 0.3), va: tra(-1.3, 1.3) });
+  };
+  const razzo = (t, px, py, forma = 'palla') => {
+    const x = L * px, y = A * py, n = forma === 'cuore' ? 120 : forma === 'anello' ? 44 : 58;
+    const forza = Math.min(L, 460) * (forma === 'cuore' ? 1.15 : 0.95) * tra(0.92, 1.08);
+    const i0 = Math.floor(tra(0, 6));
+    razzi.push({ t, x, y, da: x + tra(-50, 50), colore: colori[i0], grande: forma === 'cuore' });
+    for (let i = 0; i < n; i++) {
+      const g = (i / n) * Math.PI * 2;
+      let vx = Math.cos(g), vy = Math.sin(g), f = forma === 'palla' ? tra(0.35, 1) : 1;
+      if (forma === 'cuore') { vx = Math.sin(g) ** 3; vy = -(13 * Math.cos(g) - 5 * Math.cos(2 * g) - 2 * Math.cos(3 * g) - Math.cos(4 * g)) / 16; f = i % 3 ? 1 : 0.72; }
+      pezzi.push({
+        tipo: 'scintilla', t, x, y, vx: vx * forza * f, vy: vy * forza * f, k: 2.5, g: forma === 'cuore' ? 60 : 150,
+        vita: forma === 'cuore' ? tra(1.7, 2.2) : tra(1, 1.6), colore: forma === 'cuore' ? (i % 3 ? '#ff6f91' : '#ffd36e') : colori[(i0 + (i % 2) * 2) % 6],
+      });
+    }
+    if (forma === 'palla') faccia(t, x, y, tra(-60, 60), -tra(120, 260), tra(78, 104));
+  };
+  const cannoni = (t) => [[-10, 1], [L + 10, -1]].forEach(([x, verso]) => {
+    for (let i = 0; i < 34; i++) carta(t + tra(0, 0.16), x, A * 0.9, verso * tra(60, L * 1.25), -tra(A * 0.55, A * 1.5));
+    for (let i = 0; i < 2; i++) faccia(t + 0.09 * i, x, A * 0.9, verso * tra(L * 0.35, L * 0.95), -tra(A * 0.9, A * 1.35), tra(58, 76));
+  });
+
+  // prima lo scoppio dalla spunta appena toccata, poi lo spettacolo
+  const r = origine?.getBoundingClientRect();
+  if (r) for (let i = 0; i < 46; i++) carta(tra(0, 0.08), r.left + r.width / 2, r.top + r.height / 2, tra(-0.6, 1) * L, -tra(200, 1000));
+  [0.4, 1.8, 3.25, 4.4].forEach(cannoni);
+  [[0.8, 0.24, 0.24], [1.15, 0.78, 0.17], [1.5, 0.5, 0.13, 'anello'], [1.95, 0.17, 0.33], [2.25, 0.84, 0.3, 'anello'], [2.6, 0.4, 0.18],
+    [3.25, 0.5, 0.25, 'cuore'], [3.4, 0.1, 0.14], [3.5, 0.9, 0.14], [4, 0.28, 0.3, 'anello'], [4.3, 0.74, 0.2], [4.7, 0.2, 0.15], [4.95, 0.55, 0.22, 'cuore']].forEach((x) => razzo(...x));
+
+  const quadro = (ora) => {
+    if (!el.isConnected) return;
+    const T = (ora - nata) / 1000;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, L, A);
+    c.lineCap = 'round';
+    c.globalCompositeOperation = 'lighter'; // le luci si sommano
+    for (const z of razzi) {
+      const s = T - z.t;
+      if (s < 0 && s > -0.55) { // sale lasciando la scia
+        const q = (v) => { const u = 1 - (1 - Math.max(0, Math.min(1, v))) ** 2; return [z.da + (z.x - z.da) * u, A + 10 + (z.y - A - 10) * u]; };
+        const v = 1 + s / 0.55;
+        c.strokeStyle = z.colore; c.lineWidth = 3;
+        c.beginPath(); c.moveTo(...q(v - 0.16)); c.lineTo(...q(v)); c.stroke();
+      } else if (s >= 0 && s < 0.32) { // lampo
+        const raggio = (z.grande ? 260 : 130) * (0.5 + s * 2), g = c.createRadialGradient(z.x, z.y, 0, z.x, z.y, raggio);
+        g.addColorStop(0, `rgba(255, 244, 214, ${0.75 * (1 - s / 0.32)})`);
+        g.addColorStop(1, 'rgba(255, 200, 160, 0)');
+        c.fillStyle = g;
+        c.fillRect(z.x - raggio, z.y - raggio, raggio * 2, raggio * 2);
+      }
+    }
+    for (const p of pezzi) {
+      const s = T - p.t;
+      if (p.tipo !== 'scintilla' || s < 0 || s > p.vita) continue;
+      const q = s / p.vita;
+      c.globalAlpha = 1 - q * q;
+      c.strokeStyle = p.colore;
+      c.lineWidth = 3.2 - 2.2 * q;
+      c.beginPath(); c.moveTo(...dove(p, Math.max(0, s - 0.06))); c.lineTo(...dove(p, s)); c.stroke();
+    }
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = 'source-over';
+    for (const p of pezzi) {
+      const s = T - p.t;
+      if (p.tipo === 'scintilla' || s < 0) continue;
+      const [x, y] = dove(p, s);
+      if (y - p.h > A && s > 0.5) continue;
+      const nasce = Math.min(1, s / 0.2);
+      c.save();
+      c.translate(x, y);
+      c.rotate(p.a + p.va * s);
+      if (p.img) {
+        const k = nasce * (1 + 0.25 * Math.sin(Math.min(1, s / 0.45) * Math.PI)); // sbuca un po' più grande e si assesta
+        c.scale(k, k);
+        c.drawImage(p.img, -p.w / 2, -p.h / 2, p.w, p.h);
+      } else {
+        c.scale(nasce, nasce * Math.cos(p.vf * s));
+        c.fillStyle = p.colore;
+        c.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      }
+      c.restore();
+    }
+    // le due facce giganti: saltano su dagli angoli in basso, si godono i fuochi e tornano giù
+    facce.slice(0, 2).forEach((img, i) => {
+      const su = Math.max(0, Math.min(1, (T - 2.9 - i * 0.16) / 0.6)), giu = Math.max(0, Math.min(1, (T - 5.75 - i * 0.08) / 0.5));
+      if (!su || giu === 1) return;
+      const w = Math.min(L * 0.54, 260), h = (w * img.naturalHeight) / img.naturalWidth;
+      const molla = 1 + 2.2 * (su - 1) ** 3 + 1.2 * (su - 1) ** 2;
+      c.save();
+      c.translate(i ? L - w * 0.45 : w * 0.45, A + h * 0.55 - h * 0.93 * (molla - giu * giu) - 9 * Math.abs(Math.sin((T - 2.9) * 5 + i)));
+      c.rotate((i ? -1 : 1) * 0.13 + 0.06 * Math.sin(T * 6 + i * 2));
+      c.drawImage(img, -w / 2, -h / 2, w, h);
+      c.restore();
+    });
+    requestAnimationFrame(quadro);
+  };
+  requestAnimationFrame(quadro);
+}
+
 /* ───────── messaggi ───────── */
 let toastTimer;
 function toast(msg, { sticky = false } = {}) {
@@ -2167,7 +2508,7 @@ const azioni = {
   },
   settings: openSettings,
   backup: openBackup,
-  logout: () => { closeSheet(); store.signOut(); },
+  logout: () => { closeSheet(); localStorage.removeItem('scatti'); store.signOut(); },
   'quick-add': openQuickAdd,
   'quick-trip-memory': () => { const v = viaggiOrdinati()[0]; if (v) openAddChooser(v); },
   'trip-new': () => openTripEditor(),
@@ -2200,7 +2541,7 @@ const azioni = {
     eliminaFoto(s.foto);
     store.remove('storia', s.id);
   },
-  'voce-new': (el) => openVoceEditor({ lista: el.dataset.lista || 'dove' }),
+  'voce-new': (el) => openVoceEditor({ lista: el.dataset.lista }),
   'voce-del': (el) => store.remove('voci', el.dataset.id),
   tendina: apriTendina,
   'lista-new': () => openListaEditor(),
@@ -2219,7 +2560,11 @@ const azioni = {
     el.classList.toggle('done', fatto);
     el.classList.add('anim');
     el.setAttribute('aria-pressed', fatto);
-    if (fatto) festeggia(el.querySelector('.check'));
+    if (fatto) {
+      const altre = vociDi(voce.lista), lista = listeAttuali().find((l) => l.id === voce.lista);
+      if (lista && altre.length > 1 && altre.every((x) => x.fatto || x.id === voce.id)) granFinale(lista, altre.length, el.querySelector('.check'));
+      else festeggia(el.querySelector('.check'));
+    }
     ui.holdUntil = Date.now() + 450; // lascia finire l'animazione prima di ridisegnare
     store.update('voci', voce.id, { fatto });
   },
