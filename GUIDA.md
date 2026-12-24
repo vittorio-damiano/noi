@@ -61,6 +61,8 @@ Il file ZIP contiene:
 - `dati.json`: tutti i testi, in un formato reimportabile da un programmatore;
 - `LEGGIMI.txt`.
 
+Perché la copia contenga le foto, lo spazio foto di Firebase deve permettere all'app di scaricarle (impostazione "CORS", fatta il 24/12/2026 per `https://vittorio-damiano.github.io`). Se un giorno il sito cambia indirizzo va rifatta da Cloud Shell con il nuovo indirizzo.
+
 Consiglio: fatene una **dopo ogni viaggio** e tenetela anche fuori dal telefono (iCloud Drive, Mac, chiavetta). Se l'ultima copia ha più di due mesi, l'app lo ricorda in Home.
 
 ---

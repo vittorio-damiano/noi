@@ -115,6 +115,17 @@ export async function caricaTela(c, onProgress, cartella = 'figure') {
   const path = `${cartella}/${store.newId()}.${blob.type === 'image/webp' ? 'webp' : 'png'}`;
   return { url: await store.uploadBlob(blob, path, onProgress), path };
 }
+// Riprende una foto già caricata. Se è già stata mostrata a schermo, la versione in memoria non ha il permesso
+// di essere copiata (Google lo dà solo a chi lo chiede): in quel caso si riscarica.
+export async function scaricaFoto(url) {
+  const prendi = async (cache) => {
+    const r = await fetch(url, { mode: 'cors', cache });
+    if (!r.ok) throw new Error(r.status);
+    return r.blob();
+  };
+  try { return await prendi('force-cache'); } catch { return prendi('reload'); }
+}
+
 export function eliminaFoto(f) {
   if (!f) return;
   store.deleteFile(f.path);

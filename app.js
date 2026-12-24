@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import { state } from './store.js';
-import { apriFoto, caricaFoto, caricaTante, caricaTela, eliminaFoto } from './photos.js';
+import { apriFoto, caricaFoto, caricaTante, caricaTela, eliminaFoto, scaricaFoto } from './photos.js';
 import { fascia, misuraNome, parolaLunga, posto, ritaglia } from './taglio.js';
 import { creaCopia, salvaFile } from './backup.js';
 
@@ -1480,7 +1480,7 @@ function editorDietro(box, leggiNome) {
       const d = it.f.dietro;
       st = {
         f: it.f, d: d ? { ...d } : null, acceso: !!d, testo: d ? SPOSTA : 'Se in questa foto ci siete voi, il nome può passarvi dietro.',
-        sorgente: async () => { const r = await fetch(it.f.url, { mode: 'cors' }); if (!r.ok) throw new Error(r.status); return r.blob(); },
+        sorgente: () => scaricaFoto(it.f.url),
       };
       if (it.f.dietro === undefined) cerca(st.sorgente); // copertina di prima di questa funzione: ci si prova da soli una volta
       else disegna();

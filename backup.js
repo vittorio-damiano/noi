@@ -1,6 +1,7 @@
 // Copia di sicurezza di My&Vi.
 // Crea un file ZIP con: tutte le foto in alta qualità, i dati in formato leggibile (dati.json)
 // e una pagina "apri-qui.html" che mostra tutti i ricordi senza internet e senza Firebase.
+import { scaricaFoto } from './photos.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -139,9 +140,7 @@ export async function creaCopia(state, onProgress) {
     while (coda.length) {
       const [url, nome] = coda.shift();
       try {
-        const r = await fetch(url, { mode: 'cors', cache: 'force-cache' });
-        if (!r.ok) throw new Error(r.status);
-        scaricate.set(nome, await r.blob());
+        scaricate.set(nome, await scaricaFoto(url));
       } catch {
         mancanti.push(url);
       }
