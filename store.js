@@ -31,6 +31,26 @@ export async function init() {
   api = state.mode === 'firebase' ? await firebaseAdapter() : await demoAdapter();
 }
 
+/* Gli esempi del giro guidato: per qualche minuto l'app mostra dati finti tenuti solo in memoria.
+   Quelli veri restano da parte (e continuano ad aggiornarsi), e nessuna scrittura arriva al database. */
+let veri = null; // { api, dati } mentre si vedono gli esempi
+const CAMPI = [...COLLEZIONI, 'coppia', 'membri'];
+export function iniziaEsempi(d) {
+  if (veri) return;
+  const mio = api.uid();
+  veri = { api, dati: Object.fromEntries(CAMPI.map((k) => [k, state[k]])) };
+  CAMPI.forEach((k) => { state[k] = d[k] || (COLLEZIONI.includes(k) ? [] : {}); });
+  api = memoria(mio, d);
+  emit();
+}
+export function finisciEsempi() {
+  if (!veri) return;
+  api = veri.api;
+  Object.assign(state, veri.dati);
+  veri = null;
+  emit();
+}
+
 export const uid = () => api.uid();
 export const newId = () => api.newId();
 export function add(col, data, id = api.newId()) {
@@ -76,6 +96,7 @@ async function firebaseAdapter() {
   let unsubs = [];
 
   A.onAuthStateChanged(auth, (u) => {
+    if (veri) { api = veri.api; veri = null; }
     unsubs.forEach((f) => f());
     unsubs = [];
     Object.assign(state, { authChecked: true, denied: false, ready: false, coppia: {}, membri: {} });
@@ -84,19 +105,20 @@ async function firebaseAdapter() {
     if (!u) { emit(); return; }
 
     const attesa = new Set([...COLLEZIONI, 'config']);
-    const arrivato = (k) => { attesa.delete(k); if (!attesa.size) state.ready = true; emit(); };
+    const arrivato = (k) => { attesa.delete(k); if (!attesa.size) state.ready = true; if (!veri) emit(); };
+    const dove = () => (veri ? veri.dati : state);
     const errore = (e) => {
       if (e.code === 'permission-denied') { state.denied = true; state.ready = true; emit(); }
       else errorHandler(e);
     };
     COLLEZIONI.forEach((c) => unsubs.push(F.onSnapshot(F.collection(db, c), (snap) => {
-      state[c] = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
+      dove()[c] = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
       arrivato(c);
     }, errore)));
     unsubs.push(F.onSnapshot(F.collection(db, 'config'), (snap) => {
       const m = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
-      state.coppia = m.coppia || {};
-      state.membri = m.membri || {};
+      dove().coppia = m.coppia || {};
+      dove().membri = m.membri || {};
       arrivato('config');
     }, errore));
     emit();
@@ -146,8 +168,13 @@ async function demoAdapter() {
     coppia: { ...d.coppia }, membri: structuredClone(d.membri || {}),
     authChecked: true, user: { uid: 'demo', email: '' }, ready: true,
   });
+  return memoria('demo', d);
+}
+
+/* ───────── Archivio solo in memoria: modalità dimostrativa ed esempi del giro guidato ───────── */
+function memoria(mio, d) {
   // documenti che non si elencano ma si leggono uno alla volta, come su Firebase (il testo delle lettere)
-  const nascosti = { lettere_testi: structuredClone(d.lettere_testi || {}), scatti: structuredClone(d.scatti || {}) };
+  const nascosti = { lettere_testi: structuredClone(d.lettere_testi || {}), scatti: structuredClone(d.scatti || {}), esempi: structuredClone(d.esempi || {}) };
 
   const upsert = (col, id, data, merge) => {
     if (nascosti[col]) { nascosti[col][id] = { ...(merge ? nascosti[col][id] : {}), ...data }; return; }
@@ -173,7 +200,7 @@ async function demoAdapter() {
   let seq = 1000;
 
   return {
-    uid: () => 'demo',
+    uid: () => mio,
     stamp: () => Date.now() + seq++,
     newId: () => Math.random().toString(36).slice(2, 12),
     set: async (col, id, data, merge) => { upsert(col, id, data, merge); emit(); },
@@ -183,7 +210,7 @@ async function demoAdapter() {
       await new Promise((r) => setTimeout(r, 200));
       const t = nascosti[col] ? nascosti[col][id] : state[col]?.find((x) => x.id === id);
       // come le regole di Firebase: la lettera dell'altra persona resta illeggibile fino al giorno scelto
-      if (t && col === 'lettere_testi' && t.autore !== 'demo' && new Date(t.apreIl) > new Date()) {
+      if (t && col === 'lettere_testi' && t.autore !== mio && new Date(t.apreIl) > new Date()) {
         throw Object.assign(new Error('Lettera ancora chiusa'), { code: 'permission-denied' });
       }
       return t ? structuredClone(t) : null;

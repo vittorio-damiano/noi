@@ -79,6 +79,8 @@ Consiglio: fatene una **dopo ogni viaggio** e tenetela anche fuori dal telefono 
 | `store.js` | Collegamento a Firebase (oppure ai dati dimostrativi) |
 | `photos.js` | Riduzione e caricamento delle foto |
 | `taglio.js`, `taglio-lavoro.js` | Il nome del viaggio che passa dietro di voi: trova le persone nella copertina e sceglie l'altezza del nome. Lo strumento (MODNet, circa 28 MB) si scarica da internet solo la prima volta che si sceglie una copertina; la foto resta sul telefono |
+| `giro.js` | Il giro guidato della prima volta: i testi, gli esempi e i passi |
+| `canzone.js` | La canzone di un viaggio: ricerca nel catalogo di Apple (gratis, senza account) e ascolto dei 30 secondi |
 | `backup.js` | Copia di sicurezza (ZIP e pagina offline) |
 | `firebase-config.js` | Indirizzi del progetto Firebase. **Non sono segreti.** Se lo si imposta a `null`, l'app torna ai contenuti inventati di `data.js` |
 | `firestore.rules`, `storage.rules` | Regole di sicurezza: copia di quelle pubblicate su Firebase. **Cambiare il file non basta**: va incollato e pubblicato anche in Firebase (Firestore → Rules → Publish) |
@@ -100,14 +102,18 @@ poi aprire http://localhost:5190.
 
 Firestore, collezioni:
 - `viaggi`: città, paese, date `dal`/`al`, frase, copertina, colore, giornate (`giorni: [{id, titolo, data}]`). Se nella copertina ci siete voi, `copertina.dietro` contiene il vostro ritaglio, l'altezza del nome (`y`) e quanto scende la foto per fargli posto (`giu`), in parti dell'altezza della foto. È `null` se l'avete spento o se nella foto non c'è nessuno;
+- `viaggi` → `canzone`: la canzone del viaggio (`id` nel catalogo Apple, `titolo`, `artista`, `mini` e `copertina` del disco, `anteprima` = i 30 secondi, `link` = Apple Music). La musica non è salvata qui: serve la rete. Se l'indirizzo dell'anteprima cambia, l'app chiede da sola quello nuovo;
 - `blocchi`: i ricordi dentro un viaggio (`viaggio`, `giorno`, `tipo`: testo, foto, luogo, frase, biglietto o link, `ordine`);
 - `rullino`: foto sciolte di un viaggio;
 - `storia`: momenti della cronologia;
 - `liste`: le liste di Insieme (nome, colore, ordine); finché non se ne crea una, l'app usa le tre di partenza (dove, cucinare, fare);
 - `voci`: le cose dentro le liste (`lista` = id della lista, `fatto`);
-- `config/coppia`: data di inizio e le foto fisse dell'app, uguali per tutti e due e non modificabili dalle Impostazioni: `figura` (voi due sopra la scheda dei giorni insieme), `continua` (voi due in fondo alla Storia), `facce` (i visi nei coriandoli e nei fuochi d'artificio) e `scatti` (gli id degli scatti dell'apertura);
+- `config/coppia`: data di inizio e le foto fisse dell'app, uguali per tutti e due e non modificabili dalle Impostazioni: `figura` (voi due sopra la scheda dei giorni insieme), `continua` (voi due in fondo alla Storia), `facce` (i visi nei coriandoli e nei fuochi d'artificio), `tendina` (la scorta di foto della tendina: non mettere qui foto già usate altrove) e `scatti` (gli id degli scatti dell'apertura);
 - `scatti`: le foto dell'apertura, una per documento (`foto`, quadrata, dentro il documento). Ogni telefono se ne tiene una copia (`localStorage`, voce `scatti`), così l'apertura parte subito: si vede dalla seconda volta che si apre l'app. Per cambiarle servono documenti con id nuovi, elencati in `config/coppia.scatti`;
 - `config/membri`: per ciascuno nome, data dell'ultima copia e `figura` (la persona ritagliata che l'altra vede in Home dietro la busta e quando apre una sua lettera), anche questa fissa;
+- `config/membri` → `giro`: chi ha `da-fare` vede il giro guidato alla prossima apertura dalla Home del telefono (non in Safari); alla fine, o se lo salta, ci va la data e non torna più. Per rivederlo senza segnare niente: indirizzo dell'app con `?giro` in fondo;
+- `esempi/foto`: le copertine di esempio del giro (`helsinki`, `vienna`, `como`) e, se c'è, `lettera` (il testo della lettera che si apre durante il giro) e `figura` (la foto ritagliata solo per quella lettera). Gli esempi si vedono solo sul telefono di chi fa il giro: non si mescolano mai ai ricordi veri e nessuna modifica fatta durante il giro viene salvata;
+- `esempi/voce`: la lettera del giro letta ad alta voce (`audio`, dentro il documento, sotto i 700 KB). Parte quando la lettera si apre; se manca, si legge e basta;
 - `lettere`: la busta di ogni lettera a tempo (`apre` = giorno in cui si apre, `busta` = scritta sulla busta, `autore`, `aperta` = quando l'altra persona l'ha aperta). La vedono entrambi;
 - `lettere_testi`: il testo di ogni lettera (stesso id della busta), con `apreIl` = mezzanotte del giorno scelto. Non si elenca: l'app lo legge una lettera alla volta, e le regole lo lasciano leggere all'altra persona solo da `apreIl` in poi (chi l'ha scritta può sempre rileggerla).
 

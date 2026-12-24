@@ -121,10 +121,10 @@ export async function creaCopia(state, onProgress) {
   dati.blocchi.forEach((b) => (b.foto || []).forEach(segna));
   dati.rullino.forEach((r) => segna(r.foto));
   dati.storia.forEach((s) => segna(s.foto));
-  Object.values(dati.membri || {}).forEach((m) => { segna(m?.figura); segna(m?.figura?.pura); });
+  Object.values(dati.membri || {}).forEach((m) => { [m?.figura, m?.guida].forEach((f) => { segna(f); segna(f?.pura); }); });
   segna(dati.coppia?.figura);
   segna(dati.coppia?.continua);
-  (dati.coppia?.facce || []).forEach(segna);
+  [...(dati.coppia?.facce || []), ...(dati.coppia?.tendina || [])].forEach(segna);
 
   const zip = new Zip();
   const mancanti = [];
@@ -243,7 +243,7 @@ for (const v of viaggi) {
   const bl = (d.blocchi || []).filter((b) => b.viaggio === v.id).sort(ord);
   const giorni = [...(v.giorni || [])].sort((a, b) => (a.data || '9').localeCompare(b.data || '9'));
   const ids = new Set(giorni.map((g) => g.id));
-  h += '<article class="trip">' + img(v.copertina, v.citta) + '<div class="in"><div class="k">' + e([v.paese, v.dal ? dt(v.dal) + (v.al && v.al !== v.dal ? ' – ' + dt(v.al) : '') : ''].filter(Boolean).join(' · ')) + '</div><h3>' + e(v.citta) + '</h3>' + (v.sottotitolo ? '<p class="note serif" style="font-size:18px;font-style:italic">' + e(v.sottotitolo) + '</p>' : '');
+  h += '<article class="trip">' + img(v.copertina, v.citta) + '<div class="in"><div class="k">' + e([v.paese, v.dal ? dt(v.dal) + (v.al && v.al !== v.dal ? ' – ' + dt(v.al) : '') : ''].filter(Boolean).join(' · ')) + '</div><h3>' + e(v.citta) + '</h3>' + (v.sottotitolo ? '<p class="note serif" style="font-size:18px;font-style:italic">' + e(v.sottotitolo) + '</p>' : '') + (v.canzone ? '<div class="chip">🎵 <b>' + e(v.canzone.titolo) + '</b> · ' + e(v.canzone.artista) + (v.canzone.link ? ' · <a href="' + e(v.canzone.link) + '">ascoltala</a>' : '') + '</div>' : '');
   h += bl.filter((b) => !ids.has(b.giorno)).map(blocco).join('');
   giorni.forEach((g, i) => { h += '<div class="day"><div class="k">Giorno ' + (i + 1) + (g.data ? ' · ' + e(dt(g.data, { weekday:'long', day:'numeric', month:'long' })) : '') + '</div>' + (g.titolo ? '<h4>' + e(g.titolo) + '</h4>' : '') + bl.filter((b) => b.giorno === g.id).map(blocco).join('') + '</div>'; });
   const roll = (d.rullino || []).filter((r) => r.viaggio === v.id);

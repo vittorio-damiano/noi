@@ -3,6 +3,7 @@ import { state } from './store.js';
 import { apriFoto, caricaFoto, caricaTante, caricaTela, eliminaFoto, scaricaFoto } from './photos.js';
 import { fascia, misuraNome, parolaLunga, posto, ritaglia } from './taglio.js';
 import { creaCopia, salvaFile } from './backup.js';
+import { alCambio, cercaCanzoni, ferma, secondi, statoDi, suona, suSpotify } from './canzone.js';
 
 const APP = 'My&Vi';
 const app = document.getElementById('app');
@@ -22,6 +23,7 @@ const standalone = navigator.standalone || matchMedia('(display-mode: standalone
 const scrollMemo = new Map();
 const ui = { edit: false, rollAll: {}, holdUntil: 0 };
 let depth = 0;
+let giro = ''; // il giro guidato della prima volta: '' | 'carico' | 'via' | 'fatto'
 
 history.scrollRestoration = 'manual';
 
@@ -94,6 +96,9 @@ const ico = {
   download: svg('<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>'),
   avanti: svg('<path d="M9 5l7 7-7 7"/>'),
   persona: svg('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4.1-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/>'),
+  nota: svg('<path d="M9 17.5V6l10-2v11.5"/><circle cx="6.7" cy="17.5" r="2.4"/><circle cx="16.7" cy="15.5" r="2.4"/>'),
+  suona: svg('<path d="M8.5 5.8v12.4L18.6 12z"/>'),
+  pausa: svg('<path d="M8.6 6v12M15.4 6v12"/>'),
   busta: svg('<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M4.2 7.2 12 13l7.8-5.8"/>'),
 };
 const TIPI = {
@@ -153,7 +158,8 @@ const INDIETRO = { viaggio: '#/viaggi', lettere: '#/', lettera: '#/lettere' };
 function render() {
   let r = parse();
   let html;
-  if (!state.authChecked || (state.user && !state.ready)) { r = { section: 'home', view: 'splash' }; html = viewSplash(); }
+  if (daGuidare()) avviaGiro();
+  if (!state.authChecked || (state.user && !state.ready) || giro === 'carico') { r = { section: 'home', view: 'splash' }; html = viewSplash(); }
   else if (!state.user) { r = { section: 'home', view: 'login' }; html = viewLogin(); }
   else if (state.denied) { r = { section: 'home', view: 'login' }; html = viewDenied(); }
   else html = views[r.view](r);
@@ -175,18 +181,22 @@ function render() {
   aggiornaTopbar(r);
   if (r.view === 'home') preparaTendina(); else togliTendina();
   avviaNome();
+  accordaCanzone(r);
   avviaContinua(r.view);
   ricordaScatti();
 }
 
 // Gli scatti dell'apertura si tengono anche sul telefono: servono subito, prima di collegarsi (script in cima a index.html)
 // Stanno nel database (collezione "scatti"), non tra le foto: da lì il telefono può copiarseli.
-let scattiVisti = null;
-async function ricordaScatti() {
-  if (!state.ready || !state.user) return;
+let scattiVisti = null, scattiPronti = Promise.resolve();
+function ricordaScatti() {
+  if (!state.ready || !state.user) return scattiPronti;
   const ids = state.coppia?.scatti || [], chiave = ids.join('|');
-  if (chiave === scattiVisti) return;
+  if (chiave === scattiVisti) return scattiPronti;
   scattiVisti = chiave;
+  return scattiPronti = salvaScatti(ids, chiave);
+}
+async function salvaScatti(ids, chiave) {
   try {
     if ((JSON.parse(localStorage.getItem('scatti') || 'null')?.chiave || '') === chiave) return;
     if (!chiave) { localStorage.removeItem('scatti'); return; }
@@ -736,7 +746,9 @@ function viewViaggio({ id }) {
         ${e ? `<div class="edit-bar">
           <button class="chip-btn" data-action="trip-edit" data-id="${esc(v.id)}">${ico.pencil} Dettagli e copertina</button>
           <button class="chip-btn" data-action="day-new" data-id="${esc(v.id)}">${ico.giornata} Nuova giornata</button>
+          <button class="chip-btn" data-action="canzone" data-id="${esc(v.id)}">${ico.nota} ${v.canzone ? 'Cambia canzone' : 'La nostra canzone'}</button>
         </div>` : ''}
+        ${canzoneHTML(v)}
         ${stats.length ? `<ul class="stats">${stats.map(([x, s, p]) => `<li><b>${x}</b>${x === 1 ? s : p}</li>`).join('')}</ul>` : ''}
         ${days.length >= 2 && !e ? `<nav class="day-nav" aria-label="Vai a una giornata">${days.map((d, i) => `
           <button type="button" class="day-chip" data-action="vai-giorno" data-id="day-${esc(d.id)}">
@@ -753,6 +765,103 @@ function viewViaggio({ id }) {
 }
 
 /* ───────── Storia ───────── */
+/* ───────── La canzone del viaggio ─────────
+   Un disco che esce dalla sua copertina: si tocca e gira mentre suona. Continua scorrendo la pagina (il disco piccolo
+   sta nella barra in alto) e si ferma cambiando pagina. */
+function canzoneHTML(v) {
+  const c = v.canzone;
+  if (!c?.anteprima) return '';
+  return `
+    <section class="canzone" data-canzone="${esc(c.id)}">
+      <button class="cz-su" type="button" data-action="canzone-suona" data-id="${esc(v.id)}">
+        <span class="cz-disegno" aria-hidden="true">
+          <span class="disco"><i style="background-image:url('${esc(c.mini)}')"></i></span>
+          <img class="cz-copertina" src="${esc(c.copertina)}" alt="" width="92" height="92">
+          <span class="cz-tasto">${ico.suona}${ico.pausa}</span>
+        </span>
+        <span class="cz-testo"><span class="kicker">La nostra canzone</span><b>${esc(c.titolo)}</b><small>${esc(c.artista)}</small></span>
+      </button>
+      <p class="cz-intera">Per sentirla tutta <a href="${esc(safeUrl(c.link))}" target="_blank" rel="noopener">Apple Music</a><a href="${esc(suSpotify(c))}" target="_blank" rel="noopener">Spotify</a></p>
+    </section>`;
+}
+// mette la pagina d'accordo con quello che sta suonando, senza ridisegnarla
+function accordaCanzone(r = parse()) {
+  const c = r.view === 'viaggio' ? trovaViaggio(r.id)?.canzone : null;
+  if (sheet.hidden && statoDi(c) === 'ferma') ferma(); // cambiando pagina, o chiudendo la ricerca, la musica smette
+  document.body.style.setProperty('--giro-da', `${-(secondi() % 4).toFixed(2)}s`); // ridisegnando, il disco riprende da dove era
+  document.querySelectorAll('[data-canzone]').forEach((x) => {
+    const s = x.dataset.canzone === String(c?.id) ? statoDi(c) : statoDi({ id: Number(x.dataset.canzone) });
+    x.classList.toggle('carica', s === 'carica');
+    x.classList.toggle('suona', s === 'suona');
+    const b = x.matches('button') ? x : x.querySelector('.cz-su');
+    b?.setAttribute('aria-pressed', s !== 'ferma');
+  });
+  const d = topbar.querySelector('.tb-disco');
+  d.hidden = statoDi(c) === 'ferma';
+  if (c) d.firstElementChild.style.backgroundImage = `url("${c.mini}")`;
+}
+alCambio(() => accordaCanzone(), () => toast('Non riesco a farla partire, riprova'));
+
+// cercare una canzone: si scrive, si ascolta un pezzo toccando la copertina, si sceglie toccando il titolo
+function openCanzone(v) {
+  const ora = v.canzone;
+  openSheet({
+    title: 'La nostra canzone',
+    intera: true,
+    sub: ora ? '' : `Quella che vi ricorda ${v.citta}.`,
+    body: `
+      ${ora ? `<div class="cz-ora"><img src="${esc(ora.mini)}" alt="" width="52" height="52"><span><b>${esc(ora.titolo)}</b><small>${esc(ora.artista)}</small></span><button class="btn-link" type="button" data-togli>Togli</button></div>` : ''}
+      <label class="field"><span class="sr-only">Cerca una canzone</span><input id="czCerca" type="search" placeholder="Titolo o cantante" autocomplete="off" autocorrect="off" enterkeyhint="search"></label>
+      <div class="cz-elenco" id="czElenco" aria-live="polite"></div>`,
+    onMount(el) {
+      const campo = el.querySelector('#czCerca'), elenco = el.querySelector('#czElenco');
+      let trovate = [], timer, corsa = null;
+      const cerca = async () => {
+        const q = campo.value.trim();
+        corsa?.abort();
+        if (q.length < 2) { elenco.innerHTML = ''; return; }
+        const questa = corsa = new AbortController();
+        elenco.classList.add('attesa');
+        try {
+          trovate = await cercaCanzoni(q, questa.signal);
+          if (questa !== corsa) return;
+          elenco.innerHTML = trovate.length ? trovate.map((c, i) => `
+            <div class="cz-riga">
+              <button class="cz-prova" type="button" data-canzone="${esc(c.id)}" data-prova="${i}" aria-label="Ascolta un pezzo di ${esc(c.titolo)}"><img src="${esc(c.mini)}" alt="" width="52" height="52" loading="lazy"><span class="cz-tasto">${ico.suona}${ico.pausa}</span></button>
+              <button class="cz-scegli" type="button" data-scegli="${i}"><span><b>${esc(c.titolo)}</b><small>${esc(c.artista)}</small></span>${ico.plus}</button>
+            </div>`).join('') : '<p class="cz-nulla">Non trovo niente. Prova con il titolo e il cantante.</p>';
+        } catch (e) {
+          if (e.name === 'AbortError') return;
+          console.warn(e);
+          elenco.innerHTML = '<p class="cz-nulla">La ricerca non risponde. Controlla la connessione.</p>';
+        }
+        elenco.classList.remove('attesa');
+      };
+      campo.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(cerca, 380); });
+      campo.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        clearTimeout(timer);
+        cerca();
+        campo.blur(); // chiude la tastiera e lascia vedere i risultati
+      });
+      const salva = (canzone, detto) => {
+        ferma();
+        store.update('viaggi', v.id, { canzone });
+        closeSheet();
+        toast(detto);
+      };
+      el.querySelector('[data-togli]')?.addEventListener('click', () => salva(null, 'Canzone tolta'));
+      elenco.addEventListener('click', (e) => {
+        const p = e.target.closest('[data-prova]'), s = e.target.closest('[data-scegli]');
+        if (p) suona(trovate[p.dataset.prova]);
+        else if (s) salva(trovate[s.dataset.scegli], 'Canzone aggiunta');
+      });
+      if (!ora) campo.focus();
+    },
+  });
+}
+
 const dataStoria = (s) => (s.soloMese ? cap(fmt(s.data, { month: 'long', year: 'numeric' })) : fmt(s.data, LUNGA));
 
 // in fondo alla Storia: voi due sopra il prossimo momento da scrivere, e "continua…"
@@ -890,6 +999,7 @@ function testoDi(l) {
 
 // la persona ritagliata che spunta dalle sue lettere (si sceglie nelle Impostazioni)
 const figuraDi = (u) => { const f = state.membri?.[u]?.figura; return f?.url ? f : null; };
+const figuraLettera = (l) => (l.figura?.url ? l.figura : figuraDi(l.autore)); // una lettera può averne una tutta sua (quella del giro)
 
 // la busta disegnata: lembo, sigillo con la &, francobollo con i giorni che mancano; dentro, chi l'ha scritta
 function busta(l, { azione = '', figura = null } = {}) {
@@ -932,7 +1042,7 @@ function sezioneLettere() {
     : pronta ? `È arrivata una lettera${nome ? ` da ${nome}` : ''}` : `Una lettera${nome ? ` da ${nome}` : ' per te'}`;
   const sotto = !l ? `Scrivine una${nome ? ` a ${nome}` : ''} e scegli quando si aprirà`
     : pronta ? l.busta || 'Puoi aprirla adesso' : `Si apre ${fraQuanto(l.apre)}`;
-  const figura = figuraDi(Object.keys(state.membri || {}).find((u) => u !== store.uid()));
+  const figura = l && !mia(l) ? figuraLettera(l) : figuraDi(Object.keys(state.membri || {}).find((u) => u !== store.uid()));
   const n = state.lettere.length;
   const dentro = `
       <span class="lc-testo">
@@ -1029,7 +1139,7 @@ function viewLettera({ id }) {
       <section class="lettera-pagina">
         ${indietro}
         <div class="busta-palco">
-          ${busta(l, { azione: `data-action="lettera-apri" data-id="${esc(l.id)}" aria-label="Apri la lettera"`, figura: figuraDi(l.autore) })}
+          ${busta(l, { azione: `data-action="lettera-apri" data-id="${esc(l.id)}" aria-label="Apri la lettera"`, figura: figuraLettera(l) })}
           <p class="lp-kicker">${nome ? `Da ${esc(nome)}` : 'Per te'}</p>
           <h1 class="lp-titolo">${esc(titolo)}</h1>
           <button class="btn-apri" type="button" data-action="lettera-apri" data-id="${esc(l.id)}">Apri la lettera</button>
@@ -1045,7 +1155,7 @@ function viewLettera({ id }) {
   const rivela = daRivelare === l.id;
   if (rivela) setTimeout(() => { if (daRivelare === l.id) daRivelare = null; }, 0);
   const aperta = l.aperta || appenaAperte.has(l.id);
-  const figura = m ? null : figuraDi(l.autore); // chi scrive resta con te mentre leggi
+  const figura = m ? null : figuraLettera(l); // chi scrive resta con te mentre leggi
   const nota = m
     ? aperta ? `${altroNome() ? esc(altroNome()) : 'L’altra persona'} l’ha aperta${ms(l.aperta) ? ` il ${esc(giornoTs(l.aperta))}` : ''}.`
       : apribile(l) ? 'È pronta: aspetta solo di essere aperta.' : `Si apre ${fraQuanto(l.apre)}, ${esc(giornoIntero(l.apre))}. Fino ad allora puoi ancora cambiarla.`
@@ -1197,15 +1307,15 @@ function sbloccaPagina(ripristina = true) {
   if (ripristina && Math.abs(scrollY - y) > 2) scrollTo(0, y);
 }
 
-function openSheet({ title, sub = '', body, onMount, form = null }) {
+function openSheet({ title, sub = '', body, onMount, form = null, intera = false }) {
   const wasOpen = !sheet.hidden && sheet.classList.contains('open');
-  const pagina = !!form;
+  const pagina = !!form || intera; // "intera": a tutta pagina ma senza Salva
   sheet.classList.toggle('page', pagina);
   sheet.innerHTML = pagina
     ? `<div class="sheet-bar">
          <button type="button" class="bar-btn" data-sheet-close>Annulla</button>
          <h3 id="sheetTitle">${esc(title)}</h3>
-         <button type="submit" class="bar-btn strong" form="${form.id}">${esc(form.label)}</button>
+         ${form ? `<button type="submit" class="bar-btn strong" form="${form.id}">${esc(form.label)}</button>` : '<span></span>'}
        </div>
        <p class="sheet-status" hidden></p>
        <div class="sheet-scroll">${sub ? `<p class="sheet-sub">${esc(sub)}</p>` : ''}${body}</div>`
@@ -1236,6 +1346,7 @@ function closeSheet() {
     sheet.hidden = backdrop.hidden = true;
     sheet.innerHTML = '';
     sbloccaPagina();
+    accordaCanzone();
   }, 420);
 }
 
@@ -1646,12 +1757,12 @@ function scrollToId(id) {
 
 /* ───────── aggiungere ricordi a un viaggio ───────── */
 function openAddChooser(v, day) {
-  const opts = ['foto', 'testo', 'luogo', 'frase', 'biglietto', 'link', 'rullino', 'giornata'];
-  const nomi = { foto: 'Foto', testo: 'Testo', luogo: 'Luogo', frase: 'Frase', biglietto: 'Biglietto', link: 'Link', rullino: 'Rullino', giornata: 'Giornata' };
+  const opts = ['foto', 'testo', 'luogo', 'frase', 'biglietto', 'link', 'rullino', 'giornata', 'nota'];
+  const nomi = { foto: 'Foto', testo: 'Testo', luogo: 'Luogo', frase: 'Frase', biglietto: 'Biglietto', link: 'Link', rullino: 'Rullino', giornata: 'Giornata', nota: 'Canzone' };
   openSheet({
     title: 'Aggiungi un ricordo',
     sub: 'Scegli solo quello che ti serve.',
-    body: `<div class="sheet-grid">${opts.map((t) => `<button type="button" data-pick="${t}">${ico[t]}<span>${nomi[t]}</span></button>`).join('')}</div>`,
+    body: `<div class="sheet-grid tre">${opts.map((t) => `<button type="button" data-pick="${t}">${ico[t]}<span>${nomi[t]}</span></button>`).join('')}</div>`,
     onMount(el) {
       el.querySelector('.sheet-grid').addEventListener('click', (e) => {
         const b = e.target.closest('[data-pick]');
@@ -1659,6 +1770,7 @@ function openAddChooser(v, day) {
         const t = b.dataset.pick;
         if (t === 'rullino') { const p = pickFiles(true); closeSheet(); p.then((files) => caricaRullino(v, files)); return; }
         if (t === 'giornata') { openDayEditor(v); return; }
+        if (t === 'nota') { openCanzone(v); return; }
         openBlockEditor(v, t, { day, autoPick: t === 'foto' });
       });
     },
@@ -2114,14 +2226,20 @@ const tdFondo = tendina.querySelector('.td-fondo');
 const tdChiave = (x) => x.foto.path || x.foto.url;
 let tdFoto = null, tdH = 0, tdY = 0, tdAperta = false, tdGesto = null, tdTimer;
 
+// Pesca dalla scorta messa da parte apposta (config/coppia.tendina) e dalle foto dentro i viaggi. Quelle che nell'app
+// si vedono già per conto loro (copertine, Storia, il ricordo di oggi) entrano solo se le altre sono troppo poche.
 function fotoTendina() {
-  const tutte = fotoRicordi();
+  const tutte = [...(state.coppia?.tendina || []).map((f) => ({ foto: f, data: f.data ? quando(f.data) : '', testo: f.testo || '' })), ...fotoRicordi()];
   state.rullino.forEach((r) => {
     const v = trovaViaggio(r.viaggio);
     if (v && r.foto) tutte.push({ foto: r.foto, data: quando(v.dal), testo: v.citta, href: `#/viaggi/${v.id}` });
   });
   const viste = new Set();
-  return tutte.filter((x) => x.foto?.url && !viste.has(tdChiave(x)) && viste.add(tdChiave(x)));
+  const uniche = tutte.filter((x) => x.foto?.url && !viste.has(tdChiave(x)) && viste.add(tdChiave(x)));
+  const altrove = new Set([...state.viaggi.map((v) => v.copertina), ...state.storia.map((s) => s.foto), ricordoDelGiorno()?.foto]
+    .filter((f) => f?.url).map((foto) => tdChiave({ foto })));
+  const libere = uniche.filter((x) => !altrove.has(tdChiave(x)));
+  return libere.length > 2 ? libere : uniche;
 }
 // sceglie la prossima e comincia a scaricarla, così è già pronta quando si tira
 function preparaTendina() {
@@ -2138,7 +2256,7 @@ function preparaTendina() {
     ls('tendina-viste', '[]');
     nuove = tutte.length > 1 ? tutte.filter((x) => tdChiave(x) !== ultima) : tutte;
   }
-  tdFoto = nuove[Math.floor(Math.random() * nuove.length)];
+  tdFoto = nuove.find((x) => x.foto.prima) || nuove[Math.floor(Math.random() * nuove.length)];
   tdImg.src = tdFoto.foto.url;
   tdImg.parentElement.style.backgroundImage = tdFoto.foto.thumb ? `url("${tdFoto.foto.thumb}")` : '';
   tdTesto.innerHTML = `<b>${esc(tdFoto.testo || '')}</b>${tdFoto.data ? `<small>${esc(tdFoto.data)}</small>` : ''}`;
@@ -2202,6 +2320,7 @@ function togliTendina() {
 document.addEventListener('touchstart', (e) => {
   tdGesto = null;
   if (e.touches.length !== 1 || !sheet.hidden || !lb.hidden) return;
+  if (document.body.dataset.giro && document.body.dataset.giro !== 'tendina') return; // durante il giro solo quando tocca a lei
   const pronta = document.body.dataset.view === 'home' && tdFoto && tendina.hidden && scrollY <= 0;
   if (!tdAperta && !pronta) return;
   const t = e.touches[0];
@@ -2513,6 +2632,9 @@ const azioni = {
   'quick-trip-memory': () => { const v = viaggiOrdinati()[0]; if (v) openAddChooser(v); },
   'trip-new': () => openTripEditor(),
   'trip-edit': (el) => openTripEditor(trovaViaggio(el.dataset.id)),
+  canzone: (el) => openCanzone(trovaViaggio(el.dataset.id)),
+  'canzone-suona': (el) => { const c = trovaViaggio(el.dataset.id)?.canzone; if (c) suona(c); },
+  'canzone-ferma': () => ferma(),
   'day-new': (el) => openDayEditor(trovaViaggio(el.dataset.id)),
   'day-edit': (el) => { const v = trovaViaggio(el.dataset.trip); openDayEditor(v, (v.giorni || []).find((d) => d.id === el.dataset.id)); },
   'day-del': (el) => eliminaGiornata(trovaViaggio(el.dataset.trip), el.dataset.id),
@@ -2622,7 +2744,7 @@ document.addEventListener('touchend', (e) => {
 if (standalone) {
   let sx = null, dx = 0;
   addEventListener('touchstart', (e) => {
-    if (!INDIETRO[parse().view] || !sheet.hidden || !lb.hidden) return;
+    if (!INDIETRO[parse().view] || !sheet.hidden || !lb.hidden || document.body.dataset.giro) return;
     const t = e.touches[0];
     if (t.clientX < 24) { sx = t.clientX; dx = 0; app.style.transition = 'none'; }
   }, { passive: true });
@@ -2638,6 +2760,53 @@ if (standalone) {
     app.style.transform = '';
     if (dx > 90) { app.style.transition = 'none'; goBack(INDIETRO[parse().view] || '#/'); }
   });
+}
+
+/* ───────── il giro guidato ─────────
+   Parte da solo una volta sola, per chi ha scritto giro: 'da-fare' nella propria scheda (config/membri), e solo se l'app
+   è aperta dalla Home del telefono: in Safari non si consuma. Aggiungendo ?giro all'indirizzo si rivede senza segnare niente. */
+const giroProva = new URLSearchParams(location.search).has('giro');
+function daGuidare() {
+  return !giro && state.ready && !!state.user && !state.denied
+    && (giroProva || (standalone && state.membri?.[store.uid()]?.giro === 'da-fare'));
+}
+async function avviaGiro() {
+  giro = 'carico'; // resta la schermata di avvio finché non è pronto
+  const io = store.uid();
+  try {
+    const { guida } = await import('./giro.js');
+    await guida({
+      vai(hash, dir = 'forward') {
+        const daAvvio = giro === 'carico';
+        giro = 'via';
+        history.replaceState(null, '', hash); // niente cronologia: alla fine non si torna indietro negli esempi
+        ui.edit = false;
+        const mostra = () => { render(); scrollTo(0, 0); };
+        if (daAvvio) mostra(); else transition(dir, mostra);
+      },
+      azione: (nome, el) => azioni[nome](el),
+      apriLettera, apriTendina, chiudiTendina,
+      tendinaAperta: () => tdAperta,
+      // chi fa da guida può avere una foto sua (guida), diversa da quella delle lettere
+      figuraAltro() {
+        const u = Object.keys(state.membri || {}).find((x) => x !== store.uid());
+        return state.membri?.[u]?.guida?.url ? state.membri[u].guida : figuraDi(u);
+      },
+      scatti: ricordaScatti,
+      fine() {
+        giro = 'fatto';
+        store.finisciEsempi();
+        testi.clear();
+        appenaAperte.clear();
+        if (!giroProva) store.set('config', 'membri', { [io]: { giro: store.stamp() } });
+        history.replaceState(null, '', '#/');
+        cambioPagina(() => { render(); scrollTo(0, 0); });
+      },
+    });
+  } catch (e) {
+    console.error(e); // si riprova alla prossima apertura
+  }
+  if (giro !== 'fatto') { giro = 'fatto'; store.finisciEsempi(); render(); }
 }
 
 /* ───────── avvio ───────── */

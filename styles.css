@@ -1394,3 +1394,125 @@ button.busta { cursor: pointer; }
   .linguetta.invito i { animation: none; }
   .tendina.scorre .td-panno, .tendina.scorre .td-foto, .tendina.scorre .td-fondo { transition: none; }
 }
+
+/* ───────── Il giro guidato della prima volta (giro.js) ───────── */
+.giro { position: fixed; z-index: 70; inset: 0; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; transition: opacity .3s; }
+.giro.via { opacity: 0; pointer-events: none; }
+.gi-buco { /* la finestrella: è lei a scurire tutto il resto */
+  position: absolute; padding: 0; border: 0; background: none; box-shadow: 0 0 0 200vmax rgba(48, 12, 34, .56); animation: gi-buio .35s ease-out;
+}
+.gi-buco.chiama::after { content: ""; position: absolute; inset: 0; border: 3px solid #fff; border-radius: inherit; animation: gi-chiama 1.5s ease-out infinite; }
+@keyframes gi-buio { from { box-shadow: 0 0 0 200vmax rgba(48, 12, 34, 0); } }
+@keyframes gi-chiama { from { opacity: .95; } to { opacity: 0; transform: scale(1.12); } }
+.gi-carta {
+  position: absolute; left: 14px; right: 14px; bottom: calc(var(--safe-b) + 74px); max-width: 460px; margin: 0 auto;
+  color: #3d1220; --accent: #e5452d;
+}
+.gi-carta.su { bottom: auto; top: calc(var(--safe-t) + 92px); }
+.gi-carta.entra { animation: gi-entra .5s var(--ease) both; }
+.gi-carta.su.entra { animation-name: gi-entra-su; }
+@keyframes gi-entra { from { opacity: 0; transform: translateY(46px); } }
+@keyframes gi-entra-su { from { opacity: 0; transform: translateY(-30px); } }
+.gi-guida { position: absolute; right: 14px; bottom: calc(100% - 3px); width: 104px; height: 84px; clip-path: inset(-20px -40px 0); } /* chi fa da guida spunta da dietro la carta */
+.gi-guida img { position: absolute; top: 0; left: calc(50% - var(--testa, .5) * 104px); width: 104px; height: auto; animation: gi-spunta .55s .22s cubic-bezier(.2, 1.35, .4, 1) both; }
+@keyframes gi-spunta { from { transform: translateY(100%); } }
+.gi-dentro { position: relative; padding: 18px 20px 16px; border-radius: 26px; background: #fff9f4; box-shadow: 0 24px 50px -20px rgba(50, 8, 34, .6), 0 1px 3px rgba(50, 8, 34, .14); }
+.gi-punti { display: flex; gap: 4px; margin-bottom: 15px; }
+.gi-punti i { flex: 1; height: 3px; border-radius: 9px; background: rgba(61, 18, 32, .13); }
+.gi-punti .si { background: var(--accent); }
+.gi-dentro h2 { margin: 0; font: 400 27px/1.12 var(--serif); letter-spacing: -.01em; text-wrap: balance; }
+.gi-dentro p { margin: 8px 0 0; font-size: 16px; line-height: 1.42; color: #7a4a50; text-wrap: pretty; }
+.gi-piede { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; min-height: 48px; }
+.gi-salta { min-height: 44px; margin-left: -10px; padding: 0 10px; border: 0; background: none; color: #96696d; font-size: 15px; }
+.gi-avanti { min-height: 48px; padding: 0 24px; border: 0; border-radius: 99px; background: #e5452d; color: #fff; font-size: 17px; font-weight: 600; transition: transform .2s var(--ease); }
+.gi-avanti:active { transform: scale(.96); }
+.gi-invito { font-size: 16px; font-weight: 600; color: #c93a24; }
+.gi-carta:focus { outline: none; }
+.giro.libero { pointer-events: none; }
+.gi-letto { pointer-events: auto; position: absolute; left: 50%; bottom: calc(var(--safe-b) + 18px); transform: translateX(-50%); box-shadow: 0 14px 30px -12px rgba(20, 0, 14, .8); animation: gi-buio-su .4s ease-out; }
+.gi-letto:active { transform: translateX(-50%) scale(.96); }
+@keyframes gi-buio-su { from { opacity: 0; } }
+
+.gi-benvenuto { position: absolute; inset: 0; background: linear-gradient(#ffe3d6, #ffc6c4 55%, #ffb0cb); color: #3d1220; }
+.gi-b-testo { position: absolute; z-index: 2; left: 26px; right: 26px; top: calc(var(--safe-t) + 7vh); max-width: 440px; margin: 0 auto; display: grid; justify-items: start; }
+.gi-b-testo > * { animation: gi-entra .6s var(--ease) both; }
+.gi-b-testo > :nth-child(2) { animation-delay: .1s; }
+.gi-b-testo > :nth-child(n + 3) { animation-delay: .2s; }
+.gi-b-testo h1 { margin: 0; font: 400 clamp(56px, 19vw, 88px)/1 var(--serif); letter-spacing: -.03em; }
+.gi-b-testo p { margin: 16px 0 26px; font-size: 19px; line-height: 1.45; color: #73343c; text-wrap: pretty; }
+.gi-b-testo .gi-salta { margin-top: 8px; color: #8c4a50; }
+.gi-b-figura { position: absolute; z-index: 1; left: 50%; top: max(calc(var(--safe-t) + 7vh + 330px), calc(100% - 116vw)); width: 120vw; height: auto; transform: translateX(-50%); animation: gi-b-su .8s .25s cubic-bezier(.2, 1.1, .4, 1) both; }
+@keyframes gi-b-su { from { transform: translate(-50%, 100%); } }
+/* mentre legge la lettera ad alta voce si muove appena */
+body[data-parla] .lt-figura img { animation: gi-parla 1.5s ease-in-out infinite; transform-origin: 60% 100%; }
+@keyframes gi-parla { 50% { transform: translateY(-1.4%) rotate(.8deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .gi-buco, .gi-buco.chiama::after, .gi-carta.entra, .gi-carta.su.entra, .gi-guida img, .gi-b-testo > *, .gi-b-figura, body[data-parla] .lt-figura img { animation: none; }
+}
+@media (max-height: 620px) { .gi-guida { display: none; } .gi-carta.su { top: calc(var(--safe-t) + 12px); } } /* sui telefoni più piccoli non c'è posto */
+
+/* ───────── La canzone del viaggio (canzone.js) ───────── */
+.sheet-grid.tre { grid-template-columns: repeat(3, 1fr); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.canzone { margin-top: 20px; border-radius: 24px; background: var(--card); box-shadow: 0 18px 34px -26px rgba(6, 49, 47, .7); }
+.cz-su { display: flex; align-items: center; gap: 16px; width: 100%; padding: 14px 18px 12px 14px; border: 0; background: none; color: inherit; text-align: left; -webkit-tap-highlight-color: transparent; }
+.cz-disegno { position: relative; flex: none; width: 138px; height: 92px; }
+.cz-copertina { position: absolute; left: 0; top: 0; width: 92px; height: 92px; object-fit: cover; border-radius: 8px; box-shadow: 4px 0 12px -4px rgba(0, 0, 0, .5); }
+/* il disco sta infilato nella copertina e, quando suona, esce un altro po' e gira */
+.disco { position: absolute; left: 34px; top: 2px; width: 88px; height: 88px; border-radius: 50%; transition: transform .6s var(--ease); background: #17120f; }
+.disco::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 20deg, transparent 0 8%, rgba(255, 255, 255, .2) 14%, transparent 21% 57%, rgba(255, 255, 255, .15) 64%, transparent 71%); }
+.disco i, .tb-disco i {
+  position: absolute; inset: 0; border-radius: 50%; background: center / 38% no-repeat;
+  -webkit-mask: radial-gradient(circle, transparent 0 3%, #000 3.6% 19%, transparent 19.6%); mask: radial-gradient(circle, transparent 0 3%, #000 3.6% 19%, transparent 19.6%);
+}
+.disco::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: repeating-radial-gradient(circle, rgba(255, 255, 255, .085) 0 .7px, transparent .7px 2.6px); }
+.canzone.suona .disco, .canzone.carica .disco { transform: translateX(15px); }
+.canzone.suona .disco i { animation: gira 4s linear infinite; animation-delay: var(--giro-da, 0s); }
+@keyframes gira { to { transform: rotate(1turn); } }
+.cz-tasto { position: absolute; left: 46px; top: 46px; width: 42px; height: 42px; margin: -21px; display: grid; place-items: center; border-radius: 50%; background: rgba(20, 14, 12, .5); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: #fff; transition: transform .2s var(--ease); }
+.cz-su:active .cz-tasto, .cz-prova:active .cz-tasto { transform: scale(.9); }
+.cz-tasto svg { grid-area: 1 / 1; width: 23px; height: 23px; fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+.cz-tasto svg + svg { opacity: 0; stroke-width: 3; }
+:is(.suona, .carica) > .cz-tasto svg, :is(.suona, .carica) .cz-disegno .cz-tasto svg { opacity: 0; }
+:is(.suona, .carica) > .cz-tasto svg + svg, :is(.suona, .carica) .cz-disegno .cz-tasto svg + svg { opacity: 1; }
+.carica .cz-tasto svg + svg { animation: cz-attesa .7s ease-in-out infinite alternate; }
+@keyframes cz-attesa { to { opacity: .35; } }
+.cz-testo { min-width: 0; display: grid; gap: 4px; }
+.cz-testo .kicker { margin: 0; font-size: 10.5px; }
+.cz-testo b { font: 400 21px/1.14 var(--serif); letter-spacing: -.01em; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.cz-testo small, .cz-riga small, .cz-ora small { font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cz-intera { display: flex; flex-wrap: wrap; align-items: center; margin: 0; padding: 0 18px 8px; font-size: 14px; color: var(--muted); }
+.cz-intera a { padding: 10px 0 10px 14px; font-weight: 600; color: var(--accent); text-decoration: none; }
+.canzone + .stats { padding-top: 22px; }
+@media (max-width: 359px) {
+  .cz-su { gap: 0; }
+  .cz-disegno { zoom: .82; }
+  .cz-testo { margin-left: 10px; }
+  .cz-testo b { font-size: 19px; }
+  .cz-intera { padding: 0 12px 6px; font-size: 12.5px; }
+  .cz-intera a { padding-left: 8px; }
+}
+
+/* scorrendo la pagina il disco si sposta nella barra in alto: si tocca per fermarlo */
+.tb-disco { position: absolute; right: 12px; bottom: 6px; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: radial-gradient(circle, transparent 0 24%, #17120f 25%); }
+.tb-disco::after { content: ""; position: absolute; inset: -6px; }
+.tb-disco i { background-size: 46%; -webkit-mask: radial-gradient(circle, transparent 0 4%, #000 5% 23%, transparent 24%); mask: radial-gradient(circle, transparent 0 4%, #000 5% 23%, transparent 24%); animation: gira 4s linear infinite; }
+.tb-disco[hidden] { display: none; }
+
+/* la ricerca */
+.cz-ora { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; padding: 10px; border-radius: 18px; background: color-mix(in oklab, var(--accent) 12%, transparent); }
+.cz-ora span { flex: 1; min-width: 0; display: grid; }
+.cz-ora img, .cz-prova img { width: 52px; height: 52px; border-radius: 10px; object-fit: cover; }
+.cz-ora b, .cz-riga b { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cz-elenco { margin-top: 10px; transition: opacity .2s; }
+.cz-elenco.attesa { opacity: .45; }
+.cz-riga { display: flex; align-items: center; gap: 12px; }
+.cz-riga + .cz-riga { border-top: 1px solid var(--line); }
+.cz-prova { position: relative; flex: none; width: 52px; height: 52px; margin: 9px 0; padding: 0; border: 0; border-radius: 10px; background: var(--line); }
+.cz-prova .cz-tasto { left: 26px; top: 26px; width: 32px; height: 32px; margin: -16px; }
+.cz-prova .cz-tasto svg { width: 18px; height: 18px; }
+.cz-scegli { flex: 1; min-width: 0; min-height: 70px; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; text-align: left; }
+.cz-scegli span { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.cz-scegli svg { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; }
+.cz-nulla { margin: 22px 0; text-align: center; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .canzone.suona .disco i, .tb-disco i, .carica .cz-tasto svg + svg { animation: none; } .disco { transition: none; } }
